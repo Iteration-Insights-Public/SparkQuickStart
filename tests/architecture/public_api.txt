@@ -263,6 +263,7 @@ spark_quick_start.orchestration.DQDTransformer.hwm_after instance attribute
 spark_quick_start.orchestration.DQDTransformer.hwm_before instance attribute
 spark_quick_start.orchestration.DQDTransformer.hwm_column instance attribute
 spark_quick_start.orchestration.DQDTransformer.produce method(self, ctx: 'LoadContext') -> 'PipelineState'
+spark_quick_start.orchestration.DQDTransformer.scratch_table method(self, ctx: 'LoadContext', stage_index: 'int') -> 'str | None'
 spark_quick_start.orchestration.DQDTransformer.source_count instance attribute
 spark_quick_start.orchestration.DQDTransformer.source_kind annotation ClassVar[str | None]
 spark_quick_start.orchestration.DQDTransformer.source_kind declaration None
@@ -825,6 +826,7 @@ spark_quick_start.orchestration.transformers.DQDTransformer.hwm_after instance a
 spark_quick_start.orchestration.transformers.DQDTransformer.hwm_before instance attribute
 spark_quick_start.orchestration.transformers.DQDTransformer.hwm_column instance attribute
 spark_quick_start.orchestration.transformers.DQDTransformer.produce method(self, ctx: 'LoadContext') -> 'PipelineState'
+spark_quick_start.orchestration.transformers.DQDTransformer.scratch_table method(self, ctx: 'LoadContext', stage_index: 'int') -> 'str | None'
 spark_quick_start.orchestration.transformers.DQDTransformer.source_count instance attribute
 spark_quick_start.orchestration.transformers.DQDTransformer.source_kind annotation ClassVar[str | None]
 spark_quick_start.orchestration.transformers.DQDTransformer.source_kind declaration None
@@ -1002,6 +1004,7 @@ spark_quick_start.orchestration.transformers.MaterializeFrameTransformer._spark 
 spark_quick_start.orchestration.transformers.MaterializeFrameTransformer._stage_index annotation int
 spark_quick_start.orchestration.transformers.MaterializeFrameTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.MaterializeFrameTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
+spark_quick_start.orchestration.transformers.MaterializeFrameTransformer.scratch_table method(self, ctx: 'LoadContext', stage_index: 'int') -> 'str | None'
 spark_quick_start.orchestration.transformers.MaterializeTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.transformers.MaterializeTransformer class()
 spark_quick_start.orchestration.transformers.MaterializeTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -1013,6 +1016,7 @@ spark_quick_start.orchestration.transformers.MaterializeTransformer._spark annot
 spark_quick_start.orchestration.transformers.MaterializeTransformer._stage_index annotation int
 spark_quick_start.orchestration.transformers.MaterializeTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.MaterializeTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
+spark_quick_start.orchestration.transformers.MaterializeTransformer.scratch_table method(self, ctx: 'LoadContext', stage_index: 'int') -> 'str | None'
 spark_quick_start.orchestration.transformers.MetricsChartTransformer bases (spark_quick_start.orchestration.transformers.AlwaysRunTransformer)
 spark_quick_start.orchestration.transformers.MetricsChartTransformer class()
 spark_quick_start.orchestration.transformers.MetricsChartTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'

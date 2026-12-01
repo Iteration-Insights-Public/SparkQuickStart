@@ -64,7 +64,7 @@ def test_default_scratch_path_derived_from_staging_table_path():
     result = t(state, _ctx(staging_table_path="/staging/Entity"))
 
     expected_path = "/staging/Entity_ent_1_0_materialize"
-    assert adapter.write_delta_overwrite_calls == [(expected_path, False)]
+    assert adapter.write_delta_overwrite_calls == [(expected_path, True)]
     assert adapter.read_delta_calls == [expected_path]
     assert adapter.drop_delta_calls == [expected_path]
     assert result.df is materialized_df
@@ -147,7 +147,7 @@ def test_scratch_table_is_dropped_before_it_is_written():
     t(PipelineState(df=frame, frames={}), _ctx(staging_table_path="/staging/E"))
 
     assert adapter.drop_delta_calls == ["/staging/E_ent_1_0_materialize"]
-    assert adapter.write_delta_overwrite_calls == [("/staging/E_ent_1_0_materialize", False)]
+    assert adapter.write_delta_overwrite_calls == [("/staging/E_ent_1_0_materialize", True)]
     only_partition_probe(frame)
 
 

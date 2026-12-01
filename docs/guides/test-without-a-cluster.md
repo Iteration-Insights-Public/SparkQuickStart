@@ -97,7 +97,7 @@ platform; a staging notebook can be run as a file only if it is a Fabric noteboo
                  [(1, "Ada"), (2, "Grace")], "customer_id int, name string"
              )
 
-         main = create_staging_main_function(stage, adapter=LocalAdapter(), spark=spark)
+         main = create_staging_main_function(stage, adapter=LocalAdapter())
          return LocalAdapter(notebook_registry={"NB_Stage_Customer": lambda args: main(args["stage_context_str"]).to_json()})
      ```
 

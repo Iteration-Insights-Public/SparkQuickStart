@@ -82,8 +82,9 @@ def _materialize(
     # Drop rather than overwrite. A Delta overwrite only *marks* the previous
     # files removed; they stay on disk until VACUUM, so a scratch path grows by
     # a full copy every run — one was measured at 45 GB holding 2.3 GB of live
-    # data across 22 versions. Dropping also discards the old schema outright,
-    # so a column change during development needs no schema-evolution step.
+    # data across 22 versions. The write replaces the schema itself rather than
+    # relying on the drop for it: drop_delta swallows a failed drop, and a
+    # column change would then fail the overwrite (F237).
     #
     # This is only safe because scratch_table_name() gives every step its own
     # path: the stage index and the step's token separate the steps of one
@@ -91,7 +92,7 @@ def _materialize(
     # Dropping a table that df is still reading from yields an EMPTY result,
     # silently and without raising (F129).
     adapter.drop_delta(spark, path)
-    adapter.write_delta_overwrite(df, path)
+    adapter.write_delta_overwrite(df, path, overwrite_schema=True)
     return adapter.read_delta(spark, path)
 
 
@@ -168,6 +169,12 @@ class MaterializeFrameTransformer(ProcessTransformer):
     def __init__(self, frame_key: str = Constants.TARGET_FRAME_KEY) -> None:
         self._frame_key = frame_key
 
+    def scratch_table(self, ctx: LoadContext, stage_index: int) -> str | None:
+        """ScratchTableProvider (F240): this step's scratch table, or None under the cache strategy."""
+        if _use_cache(ctx, None):
+            return None
+        return scratch_table_name(ctx, stage_index, f"materialize_{self._frame_key}")
+
     def _run(self, state: PipelineState, ctx: LoadContext) -> PipelineState:
         df = state.frames.get(self._frame_key)
         if df is None:
@@ -175,7 +182,8 @@ class MaterializeFrameTransformer(ProcessTransformer):
 
         if _use_cache(ctx, self._logger):
             return state.with_frame(self._frame_key, _cache_frame(df)).with_cached(df)
-        path = scratch_table_name(ctx, self._stage_index, f"materialize_{self._frame_key}")
+        path = self.scratch_table(ctx, self._stage_index)
+        assert path is not None  # _use_cache() answered False
         materialized = _materialize(self._spark, self._adapter, df, path)
         return state.with_frame(self._frame_key, materialized)
 
@@ -209,9 +217,11 @@ class MaterializeTransformer(ProcessTransformer):
     The scratch table is dropped and recreated on every run rather than
     overwritten. A Delta overwrite leaves every superseded file on disk until
     VACUUM runs, so an overwrite-only scratch path grows by a full copy per
-    run — one was measured at 45 GB holding 2.3 GB of live data. Dropping also
-    discards the previous schema, so adding or retyping a column mid-development
-    needs no schema-evolution handling.
+    run — one was measured at 45 GB holding 2.3 GB of live data. The write
+    replaces the schema whether or not the drop ran, so adding or retyping a
+    column needs no schema-evolution handling (F237). ``LoadOrchestrator.run()``
+    drops the table again when the run ends, by the name ``scratch_table`` gives
+    it (F240).
 
     The scratch table is ``{staging_table_path}_{id}_{stage_index}_materialize`` and
     cannot be chosen (F129). Two steps writing one scratch table would have the
@@ -231,9 +241,16 @@ class MaterializeTransformer(ProcessTransformer):
     ends, not earlier.
     """
 
+    def scratch_table(self, ctx: LoadContext, stage_index: int) -> str | None:
+        """ScratchTableProvider (F240): this step's scratch table, or None under the cache strategy."""
+        if _use_cache(ctx, None):
+            return None
+        return scratch_table_name(ctx, stage_index, "materialize")
+
     def _run(self, state: PipelineState, ctx: LoadContext) -> PipelineState:
         if _use_cache(ctx, self._logger):
             return state.with_df(_cache_frame(state.df)).with_cached(state.df)
-        path = scratch_table_name(ctx, self._stage_index, "materialize")
+        path = self.scratch_table(ctx, self._stage_index)
+        assert path is not None  # _use_cache() answered False
         materialized = _materialize(self._spark, self._adapter, state.df, path)
         return state.with_df(materialized)

@@ -93,15 +93,16 @@ only how it receives its argument and ends differs, as
    one argument, `stage_context_str`. `main` clears this stage's staging table, writes the rows
    there with a `NotebookName` column added, and returns an `ExecutionResult` whose
    `source_count` and `target_count` are the rows written, read from the write itself. A failure
-   in your function comes back as a result with `status` `"error"`, not an exception. Pass `spark`
-   so the table is confirmed to be a Delta table before it is cleared. Leave out `log_init_fn=`
+   in your function comes back as a result with `status` `"error"`, and last run's table is left as
+   it was. The table is cleared only after your function returns, and only if it is a Delta table;
+   your function must not read it. Leave out `log_init_fn=`
    and `get_logs_fn=` if you skipped step 2.
 
    ```python
    from spark_quick_start.orchestration.staging_pipeline import create_staging_main_function
 
    main = create_staging_main_function(
-       stage_customers, spark=spark, log_init_fn=init_logs, get_logs_fn=get_logs_json
+       stage_customers, log_init_fn=init_logs, get_logs_fn=get_logs_json
    )
    ```
 
@@ -116,8 +117,8 @@ only how it receives its argument and ends differs, as
 After a load runs the notebook, the stage's table, `<staging_table_path>__<nb_name>`, holds your
 rows and a `NotebookName` column, and the notebook's result has `status` `"success"`, the row count
 in `metrics["source_count"]`, and, with step 2, a JSON log in `logs` whose `python_logs` include
-`Starting staging` and `Written <n> rows`. Measured locally with a one-row stage. The library never
-drops that table; what the notebook does to it between runs, and who cleans up after a rename, is in
+`Starting staging` and `Written <n> rows`. Measured locally with a one-row stage. The table is kept
+after the run; what the notebook does to it between runs, and who cleans up after a rename, is in
 [Tables the library creates](../reference/load-context.md#tables-the-library-creates).
 
 ```python

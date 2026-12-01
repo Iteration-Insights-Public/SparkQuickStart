@@ -480,6 +480,17 @@ def test_the_eager_flag_drops_writes_and_continues_from_the_read_back(spark, cus
         {"name": "customer_id", "expression": {"column": "CUST_ID"}}]))).df
     assert adapter.read_table_calls == ["t"]
     assert adapter.drop_delta_calls == ["/s_ent_1_0_dqd"]
-    assert adapter.write_delta_overwrite_calls == [("/s_ent_1_0_dqd", False)]
+    assert adapter.write_delta_overwrite_calls == [("/s_ent_1_0_dqd", True)]
     assert adapter.read_delta_calls == ["/s_ent_1_0_dqd"]
     assert [r.customer_id for r in df.collect()] == [9]
+
+
+@pytest.mark.parametrize("definition, expected", [
+    ({"source_kind": "view", "source_identifier": "t"}, None),
+    (_eager(), "/s_ent_1_3_dqd"),
+    # The source itself is never named for the end-of-run drop, whatever the run then refuses.
+    (_eager(source_identifier="/s_ent_1_3_dqd"), None),
+])
+def test_scratch_table_names_the_eager_scratch_only(definition, expected):
+    """F240: the name LoadOrchestrator drops when the run ends, derived for the given position."""
+    assert DQDTransformer().scratch_table(_ctx(definition), 3) == expected

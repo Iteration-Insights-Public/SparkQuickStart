@@ -1,7 +1,7 @@
 """
-delta_utils.py — Delta Lake write/delete helpers with retry logic.
+delta_utils.py — Delta Lake write helpers with retry logic.
 
-Contains: run_with_delta_retry, delete_staging_data, write_staging_data.
+Contains: run_with_delta_retry, write_staging_data.
 Does NOT contain: platform-specific code, SCD logic, merge operations,
     or any import from spark_load_orchestration.
 """
@@ -10,7 +10,6 @@ from __future__ import annotations
 import random
 import time
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 from pyspark.sql import DataFrame
@@ -35,76 +34,6 @@ def run_with_delta_retry(op: Callable, max_attempts: int = 6, base_sleep: float 
                 raise
             sleep_s = base_sleep * (2 ** (attempt - 1)) + random.random()
             time.sleep(sleep_s)
-
-
-def delete_staging_data(
-    path: str,
-    adapter: PlatformAdapter,
-    logger: Any,
-    spark: Any | None = None,
-) -> None:
-    """Delete a staging Delta table path or skip for a UC table (best-effort).
-
-    For absolute filesystem paths, delegates to ``adapter.delete_path()``.
-    For Unity Catalog three-part names (``catalog.schema.table``), the path
-    cannot be deleted via filesystem APIs — the subsequent overwrite write
-    in ``write_staging_data`` handles cleanup, so this is a documented no-op.
-
-    *path* comes from ``global_context["staging_table_path"]``, and deletion is
-    recursive with no undo. When *spark* is supplied, the target is confirmed to
-    be a Delta table first and the deletion is refused otherwise — a mistyped
-    path, or one copied from another environment, lands on an unrelated
-    directory far more often than on a Delta table. Without *spark* the check
-    cannot run and the previous unguarded behaviour applies, logged so the gap
-    is visible rather than silent.
-
-    The refusal itself relies on a local filesystem existence check, so on a
-    URI-scheme path (``abfss://``, ``dbfs:/``) it cannot distinguish "absent"
-    from "present but not Delta" and takes the safe branch: nothing is deleted,
-    but no error is raised either. Deletion still only ever happens for a
-    confirmed Delta table.
-
-    Args:
-        path: Absolute Delta path or Unity Catalog three-part name.
-        adapter: Platform adapter used for filesystem deletion (path-based only).
-        logger: Logger instance.
-        spark: Active SparkSession, used to confirm the target is a Delta table.
-            Optional so existing callers keep working; pass it to enable the
-            guard.
-
-    Raises:
-        ValueError: if *path* exists but is not a Delta table.
-    """
-    if adapter.is_table_identifier(path):
-        logger.info(
-            f"Staging table is a Unity Catalog name — skipping pre-delete "
-            f"(write_staging_data will overwrite): {path}"
-        )
-        return
-
-    if spark is not None:
-        if not adapter.delta_table_exists(spark, path):
-            if Path(path).exists():
-                raise ValueError(
-                    f"Refusing to delete staging path {path!r}: it exists but is "
-                    "not a Delta table. This is usually a mistyped "
-                    "staging_table_path or a configuration copied from another "
-                    "environment. Nothing has been deleted."
-                )
-            logger.info(f"Staging table does not exist yet, will be created: {path}")
-            return
-    else:
-        logger.info(
-            "delete_staging_data called without a SparkSession — deleting "
-            f"{path} without confirming it is a Delta table. Pass spark= to "
-            "enable that check."
-        )
-
-    try:
-        adapter.delete_path(path)
-        logger.info(f"Deleted staging table: {path}")
-    except Exception:
-        logger.info(f"Staging table does not exist yet, will be created: {path}")
 
 
 def write_staging_data(
@@ -132,6 +61,12 @@ def write_staging_data(
     nothing beyond the write that was happening anyway, and needs no
     serverless/non-serverless branching.
 
+    The overwrite replaces the schema as well as the rows (F237). The table is
+    a per-notebook intermediate, and the ``drop_delta`` before it swallows a
+    failed drop (F238), so a staging notebook whose columns changed must not
+    depend on that drop; the merge's check against ``staging_table_schema`` is
+    what refuses an undeclared shape.
+
     Args:
         df: DataFrame to write.
         path: Absolute Delta path or Unity Catalog three-part name.
@@ -147,7 +82,7 @@ def write_staging_data(
         dt = adapter.resolve_delta_table(spark, path)
         pre_version = int(dt.history(1).selectExpr("max(version)").collect()[0][0] or -1)
 
-    adapter.write_delta_overwrite(df, path)
+    adapter.write_delta_overwrite(df, path, overwrite_schema=True)
 
     row_count = capture_write_statistics(spark, path, pre_version, adapter, logger)
     logger.info(f"Written {row_count} rows to: {path}")

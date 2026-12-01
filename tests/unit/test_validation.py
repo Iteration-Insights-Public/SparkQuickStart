@@ -18,6 +18,7 @@ from pyspark.sql.types import (
 )
 
 from spark_quick_start.orchestration.validation import (
+    column_name_differences,
     compare_schemas_primitive_ignore_order,
     schema_to_primitive_map,
 )
@@ -165,3 +166,28 @@ def test_assert_no_dups_releases_cache_when_the_action_raises(spark, monkeypatch
         assert_no_dups(df, "src", ["k"], serverless=False)
     assert cached
     assert all(not c.is_cached for c in cached)
+
+
+# ---------------------------------------------------------------------------
+# column_name_differences (F242)
+# ---------------------------------------------------------------------------
+
+
+def test_column_name_differences_reports_both_directions_in_input_order():
+    only_in_load, only_in_table = column_name_differences(["id", "z", "test", "a"], ["b", "id", "a"])
+    assert only_in_load == ["z", "test"]
+    assert only_in_table == ["b"]
+
+
+def test_column_name_differences_folds_case_by_default():
+    assert column_name_differences(["Test", "ID"], ["test", "id"]) == ([], [])
+
+
+def test_column_name_differences_can_compare_case_sensitively():
+    assert column_name_differences(["Test"], ["test"], case_insensitive=False) == (["Test"], ["test"])
+
+
+def test_column_name_differences_refuses_a_duplicate_after_folding():
+    with pytest.raises(ValueError, match="Duplicate column after case-normalisation"):
+        column_name_differences(["test", "TEST"], ["test"])
+

@@ -28,8 +28,8 @@ measured production pain; do not undo them casually.
    materialize an AQE shuffle (117s observed). Volume/plan capture is opt-in via
    `runtime_context.capture_partitions` / `capture_row_counts` / `capture_plans`.
 5. **Destructive operations are guarded, never best-effort.** `drop_delta()` refuses a
-   path that exists but is not a Delta table; `delete_staging_data(spark=...)` does the
-   same. Identifiers interpolated into DDL go through `_quote_uc_name()` (strict 1–3 part
+   path that exists but is not a Delta table, and it is also what clears a staging
+   notebook's table before the write (F238). Identifiers interpolated into DDL go through `_quote_uc_name()` (strict 1–3 part
    name, backtick-quoted). Never build SQL by f-string without that.
 6. Timestamps written to Delta are timezone-aware UTC `datetime` objects passed to
    `F.lit()` — never naive, never session-timezone dependent.

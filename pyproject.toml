@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spark_quick_start"
-version = "0.6.0"
+version = "0.6.1"
 description = "Microsoft Fabric & Databricks data engineering utilities (SCD, DQD, logging, orchestration)"
 # Exactly README.md: pyproject and the file must agree in case, or a Linux build finds no
 # readme and ships an empty long description (F45, F52). tests/architecture checks both.

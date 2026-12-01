@@ -7,7 +7,10 @@ attributes and the orchestrator will pick them up automatically.
 """
 from __future__ import annotations
 
-from typing import Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
+
+if TYPE_CHECKING:
+    from spark_quick_start.orchestration.transformers.base import LoadContext
 
 
 @runtime_checkable
@@ -134,3 +137,18 @@ class SCDMetricsProvider(Protocol):
     """
     inserted: int | None
     updated: int | None
+
+
+@runtime_checkable
+class ScratchTableProvider(Protocol):
+    """Transformer that may write a scratch table, which the orchestrator drops when the run ends.
+
+    ``LoadOrchestrator.run()``'s ``finally`` calls ``scratch_table(ctx, stage_index)`` on every
+    step that implements this, with the step's position in the pipeline, and drops the name it
+    returns, on success, on failure and after a halt (F240). Nothing records what was written: the
+    name is derived again, from ``scratch_table_name``, so a step that wrote and then raised is
+    dropped too, and a step that never ran costs one existence check. Return ``None`` when the
+    step would write no table under this context. No Spark work.
+    """
+
+    def scratch_table(self, ctx: LoadContext, stage_index: int) -> str | None: ...

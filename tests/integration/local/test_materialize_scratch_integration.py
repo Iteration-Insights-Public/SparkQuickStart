@@ -134,8 +134,25 @@ def _load_context(root: Path, *, load_id: str, target: str, eager: bool = False)
     return json.dumps(context)
 
 
+@pytest.fixture
+def overwritten(monkeypatch):
+    """The base name of every table LocalAdapter overwrote during the test, in order.
+
+    A scratch table no longer outlives run() (F240), so what a run wrote is seen here, not on disk.
+    """
+    seen: list[str] = []
+    real = LocalAdapter.write_delta_overwrite
+
+    def _spy(self, df, identifier, *args, **kwargs):
+        seen.append(Path(identifier).name)
+        return real(self, df, identifier, *args, **kwargs)
+
+    monkeypatch.setattr(LocalAdapter, "write_delta_overwrite", _spy)
+    return seen
+
+
 class TestScratchNamesCarryTheLoadId:
-    def test_two_materialize_steps_in_one_pipeline_keep_a_changed_row(self, spark, tmp_path: Path):
+    def test_two_materialize_steps_in_one_pipeline_keep_a_changed_row(self, spark, tmp_path: Path, overwritten):
         """F129's backlog scenario: a frame materialize and a primary materialize in one pipeline.
 
         Both used to be given one path and the second dropped the table the target frame still
@@ -177,10 +194,12 @@ class TestScratchNamesCarryTheLoadId:
         rows = spark.read.format("delta").load(f"{tmp_path}/silver/customer")
         assert rows.filter("id = 1").count() == 2, "the changed row must be versioned, not lost"
         assert rows.filter("id = 1 AND val = 'a-changed'").count() == 1
-        scratch = sorted(p.name for p in tmp_path.iterdir() if p.name.startswith("shared_staging"))
-        assert scratch == ["shared_staging_cust_1_2_materialize_target", "shared_staging_cust_1_4_materialize"]
+        written = sorted({n for n in overwritten if n.startswith("shared_staging")})
+        assert written == ["shared_staging_cust_1_2_materialize_target", "shared_staging_cust_1_4_materialize"]
+        assert not [p for p in tmp_path.iterdir() if p.name.startswith("shared_staging")], (
+            "a scratch table must not outlive run() (F240)")
 
-    def test_two_loads_sharing_a_staging_path_write_different_dqd_scratch_tables(self, spark, tmp_path: Path):
+    def test_two_loads_sharing_a_staging_path_write_different_dqd_scratch_tables(self, spark, tmp_path: Path, overwritten):
         from spark_quick_start.orchestration import (
             DQDTransformer,
             LoadOrchestrator,
@@ -203,5 +222,7 @@ class TestScratchNamesCarryTheLoadId:
             assert result.status == "success", result.error_details
         spark.catalog.dropTempView(_VIEW)
 
-        scratch = sorted(p.name for p in tmp_path.iterdir() if p.name.startswith("shared_staging"))
-        assert scratch == ["shared_staging_load_a_0_dqd", "shared_staging_load_b_0_dqd"]
+        written = sorted({n for n in overwritten if n.startswith("shared_staging")})
+        assert written == ["shared_staging_load_a_0_dqd", "shared_staging_load_b_0_dqd"]
+        assert not [p for p in tmp_path.iterdir() if p.name.startswith("shared_staging")], (
+            "a scratch table must not outlive run() (F240)")

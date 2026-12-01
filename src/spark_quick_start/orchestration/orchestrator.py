@@ -65,6 +65,7 @@ if TYPE_CHECKING:
     # body. `from __future__ import annotations` keeps the annotation a string,
     # so this never failed at runtime, but it left the signature unresolvable
     # for both ruff (F821) and mypy ("Name 'PipelineState' is not defined").
+    from spark_quick_start.orchestration.transformers.base import LoadContext
     from spark_quick_start.orchestration.transformers.state import PipelineState
 
 # Maps platform string → dotted class path for lazy adapter resolution.
@@ -171,6 +172,9 @@ class LoadOrchestrator:
         # The last PipelineState a step returned in the current run(); what the `finally`
         # reads to release cached frames, including when a later step raised.
         self._last_state: PipelineState | None = None
+        # The current run()'s LoadContext, once _run_pipeline has built it: what the `finally`
+        # derives scratch table names from (F240). Not a record of what was written.
+        self._last_load_ctx: LoadContext | None = None
 
     # ── Public API ────────────────────────────────────────────────────────────
 
@@ -279,6 +283,7 @@ class LoadOrchestrator:
         logger: OrchestratorLogger = self._injected_logger or OrchestratorLogger()
         collector = StageMetricsCollector()
         self._last_state = None
+        self._last_load_ctx = None
 
         _success = False
         _error_details: dict | None = None
@@ -496,6 +501,7 @@ class LoadOrchestrator:
         finally:
             # Release first, so a failed release's warning is in the log that follows.
             self._release_cached(logger)
+            self._drop_scratch(logger)
             # Always finalize logs — exactly once, regardless of success or failure.
             # Mirrors the legacy notebook pattern: finalize_logs(success=_success)
             # called in the finally block so logs are never lost.
@@ -606,6 +612,7 @@ class LoadOrchestrator:
             extensions_ctx=ctx.extensions_ctx,
             platform_ctx=ctx.platform_ctx,
         )
+        self._last_load_ctx = load_ctx
 
         for i, t in enumerate(self._transformers):
             if isinstance(t, (SourceTransformer, ProcessTransformer)):
@@ -635,6 +642,58 @@ class LoadOrchestrator:
             self._last_state = state
 
         return state
+
+    def _drop_scratch(self, logger: OrchestratorLogger) -> None:
+        """Drop the scratch table of every step that may write one, whatever the run's outcome.
+
+        Called from ``run()``'s ``finally``, after ``_release_cached``. Stateless (F240): each
+        ``ScratchTableProvider`` is asked, with its position, for the name it would use, a
+        wrapper's inner steps at the wrapper's position, and that name is dropped. A step that
+        never ran costs a drop of a name that may hold nothing, a no-op for ``drop_delta``; a step
+        that wrote and then raised is dropped all the same. Two runs of one context at once share
+        these names, so one run's drop can empty the other's (F129): unsupported.
+
+        Spark cost: per scratch-capable step, one existence check and, when a table is there, the
+        drop; no action on the data. Part of ``run()``'s swallow point, as ``_release_cached`` is:
+        a drop that raises, a refusal by ``drop_delta`` or a name that cannot be derived, is logged
+        as a warning, and the next is still tried. A ``DROP TABLE`` or delete that fails is
+        swallowed inside ``drop_delta``, as before, and leaves the table without a word.
+        """
+        load_ctx = self._last_load_ctx
+        self._last_load_ctx = None
+        if load_ctx is None:
+            return
+        from spark_quick_start.orchestration.transformers.conditional import (
+            ConditionalTransformer,
+        )
+        from spark_quick_start.orchestration.transformers.conditional_source import (
+            ConditionalSourceTransformer,
+        )
+        from spark_quick_start.orchestration.transformers.protocols import ScratchTableProvider
+
+        for index, step in enumerate(self._transformers):
+            if isinstance(step, ConditionalTransformer):
+                steps: tuple[Any, ...] = (step._transformer,)
+            elif isinstance(step, ConditionalSourceTransformer):
+                steps = step.sources
+            else:
+                steps = (step,)
+            for inner in steps:
+                if not isinstance(inner, ScratchTableProvider):
+                    continue
+                name = None
+                try:
+                    name = inner.scratch_table(load_ctx, index)
+                    if name is not None:
+                        self._adapter.drop_delta(self._spark, name)
+                except Exception as exc:
+                    # Logging a cleanup failure must not mask the run's outcome either.
+                    with contextlib.suppress(Exception):
+                        logger.warning(
+                            f"LoadOrchestrator: could not drop the scratch table {name!r} of "
+                            f"{type(inner).__name__}: {type(exc).__name__}: {exc}",
+                            exc_info=True,
+                        )
 
     def _release_cached(self, logger: OrchestratorLogger) -> None:
         """Unpersist every frame the last state saw declared in ``PipelineState.cached``.

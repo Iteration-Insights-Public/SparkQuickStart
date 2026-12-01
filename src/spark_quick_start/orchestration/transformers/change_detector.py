@@ -62,9 +62,10 @@ from spark_quick_start.orchestration.transformers._constants import (
 )
 from spark_quick_start.orchestration.transformers.base import LoadContext, ProcessTransformer
 from spark_quick_start.orchestration.transformers.state import PipelineState
+from spark_quick_start.orchestration.validation import column_name_differences
 
 if TYPE_CHECKING:
-    from pyspark.sql import Column
+    from pyspark.sql import Column, DataFrame
 
     from spark_quick_start.orchestration.models import SCDContext
 
@@ -103,6 +104,17 @@ def _graceful_hash_expr(
     return expr
 
 
+def _session_is_case_sensitive(df: DataFrame) -> bool:
+    """Whether *df*'s session resolves column names by case (``spark.sql.caseSensitive``).
+
+    False when the setting cannot be read, Spark's own default. One conf read, no Spark job.
+    """
+    try:
+        return str(df.sparkSession.conf.get("spark.sql.caseSensitive", "false")).lower() == "true"
+    except Exception:
+        return False
+
+
 class SCDChangeDetectorTransformer(ProcessTransformer):
     """Detect SCD changes and return a minimal candidates DataFrame using pure PySpark.
 
@@ -111,6 +123,11 @@ class SCDChangeDetectorTransformer(ProcessTransformer):
     first load, as is an existing empty frame). Classifies each row as new, changed, or
     deleted. Unchanged rows are dropped. Computes scdHash, scdVersion, _prev_scdVersion, and
     scdRowKey unless the row key is the business key itself (F148). Does NOT stamp audit fields — those belong to each merger implementation.
+
+    Refuses, with `ValueError`, a load whose passed-on columns include one the target frame
+    lacks, compared as the session resolves names, whenever a target frame is present (F242): the merge would
+    drop the column while its value was hashed. A first load is not checked, nor a column a
+    later step adds. Cost: the frames' column lists, no Spark job.
 
     Args:
         exclude_from_hash: Additional columns to exclude from hash computation beyond
@@ -252,6 +269,29 @@ class SCDChangeDetectorTransformer(ProcessTransformer):
             )
             src = src.withColumn(s.row_key_column, row_key_expr)
 
+        # F242: a column the existing target lacks would be hashed here and then dropped by the
+        # merge's insert-all, leaving a stored hash that describes a value the table does not
+        # hold, which no later run can see or repair. Refuse it before the hash is built. Checked
+        # whenever a target frame is present, empty or not: an empty frame of an existing table
+        # is still merged into. The load's columns are the ones passed on to the writer; the
+        # detector's own outputs and the control columns in `dropped` are not among them. Names
+        # are compared as the session resolves them, spark.sql.caseSensitive, ignoring case when
+        # the setting cannot be read. Cost: the frames' column lists and one conf read, no Spark
+        # job (schema requests on Spark Connect).
+        tgt = state.frames.get(Constants.TARGET_FRAME_KEY)
+        if tgt is not None:
+            only_in_load, _ = column_name_differences(
+                [c for c in src.columns if c not in dropped], tgt.columns,
+                case_insensitive=not _session_is_case_sensitive(src),
+            )
+            if only_in_load:
+                raise ValueError(
+                    f"{type(self).__name__}: the load carries column(s) {only_in_load} that the "
+                    f"target {ctx.global_ctx.target_table_path!r} lacks. The merge would not write "
+                    "them, and the stored hash would no longer describe the table. Add them to the "
+                    "target (ALTER TABLE ... ADD COLUMNS), or drop them from the load."
+                )
+
         # scdHash — over sorted non-excluded columns
         excluded = (
             {bk, ss, s.correlation_id_column, s.deleted_flag_column, s.row_key_column}
@@ -267,7 +307,6 @@ class SCDChangeDetectorTransformer(ProcessTransformer):
         src = src.withColumn(s.hash_column, self._hash_column_expr(hash_cols, separator))
 
         # Join and classify
-        tgt = state.frames.get(Constants.TARGET_FRAME_KEY)
         first_load = tgt is None or tgt.isEmpty()
 
         if first_load:

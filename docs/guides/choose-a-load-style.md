@@ -64,8 +64,9 @@ does not fit `default_pipeline`. The choice is the same on every platform.
    default detector hashes columns in alphabetical order and gives a NULL a placeholder value, so
    adding a column can change every row's hash. `SCDGracefulChangeDetectorTransformer` hashes in the
    order of `staging_table_schema` and drops trailing NULL columns, so a new nullable column at the
-   end of the schema does not version rows where it is NULL. Put it in place of
-   `SCDChangeDetectorTransformer`:
+   end of the schema does not version rows where it is NULL. Add the column to the target table
+   first (`ALTER TABLE ... ADD COLUMNS`): a load whose source has a column the target lacks fails,
+   since the merge would not write it. Put it in place of `SCDChangeDetectorTransformer`:
 
    ```python
    from spark_quick_start.orchestration import (

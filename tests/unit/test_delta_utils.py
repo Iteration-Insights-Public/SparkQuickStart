@@ -1,5 +1,5 @@
 """
-Tests for run_with_delta_retry, delete_staging_data, and write_staging_data.
+Tests for run_with_delta_retry and write_staging_data.
 
 No Spark required for retry and delete tests.
 write_staging_data tests use a fully mocked DataFrame — delta-spark is NOT required.
@@ -15,7 +15,6 @@ from spark_quick_start.adapters.platform_adapter import (
     MockPlatformAdapter,
 )
 from spark_quick_start.orchestration.delta_utils import (
-    delete_staging_data,
     run_with_delta_retry,
     write_staging_data,
 )
@@ -96,31 +95,6 @@ class TestRunWithDeltaRetry:
 
 
 # ---------------------------------------------------------------------------
-# TestDeleteStagingData
-# ---------------------------------------------------------------------------
-
-class TestDeleteStagingData:
-    def test_calls_adapter_delete_path(self):
-        """After call, adapter.deleted_paths contains the target path."""
-        adapter = MockPlatformAdapter()
-        delete_staging_data("/tmp/staging/entity", adapter, _null_logger())
-        assert "/tmp/staging/entity" in adapter.deleted_paths
-
-    def test_swallows_adapter_exception(self):
-        """Adapter raises FileNotFoundError; delete_staging_data does NOT re-raise."""
-        adapter = MockPlatformAdapter(raise_on_delete=True)
-        # Must not raise — the function is best-effort
-        delete_staging_data("/tmp/nonexistent", adapter, _null_logger())
-
-    def test_logs_on_success(self):
-        """No exception raised when logger is a MagicMock."""
-        adapter = MockPlatformAdapter()
-        mock_logger = MagicMock()
-        delete_staging_data("/tmp/ok", adapter, mock_logger)  # should not raise
-        mock_logger.info.assert_called()
-
-
-# ---------------------------------------------------------------------------
 # TestWriteStagingData
 # ---------------------------------------------------------------------------
 
@@ -185,7 +159,7 @@ class TestWriteStagingDataWithAdapter:
         ):
             result = write_staging_data(df, "/tmp/delta/entity", adapter, _null_logger())
 
-        assert adapter.write_delta_overwrite_calls == [("/tmp/delta/entity", False)]
+        assert adapter.write_delta_overwrite_calls == [("/tmp/delta/entity", True)]
         assert result == 7
         assert not df.method_calls
 
@@ -224,73 +198,6 @@ class TestWriteStagingDataWithAdapter:
             )
 
         assert adapter.write_delta_overwrite_calls == [
-            ("catalog.schema.Silver_Orders__NB_Stage", False)
+            ("catalog.schema.Silver_Orders__NB_Stage", True)
         ]
         assert not df.method_calls
-
-
-class TestDeleteStagingDataOnlyDeletesDeltaTables:
-    """The staging pre-delete is recursive and comes from configuration.
-
-    global_context["staging_table_path"] decides what gets removed. A mistyped
-    path, or one copied from another environment, lands on an unrelated
-    directory far more often than on a Delta table — so when a SparkSession is
-    available to answer the question, confirm before deleting.
-    """
-
-    # MockPlatformAdapter throughout: `existing_tables` answers delta_table_exists per
-    # path, `deleted_paths` records deletions, `delta_table_exists_calls` records probes,
-    # and `is_table_identifier` is the real inherited routing.
-
-    def test_deletes_a_real_delta_table(self, tmp_path):
-        target = tmp_path / "staging"
-        target.mkdir()
-        adapter = MockPlatformAdapter(existing_tables={str(target)})
-
-        delete_staging_data(str(target), adapter, _null_logger(), spark=MagicMock())
-
-        assert adapter.deleted_paths == [str(target)]
-
-    def test_refuses_an_existing_non_delta_directory(self, tmp_path):
-        victim = tmp_path / "important_data"
-        victim.mkdir()
-        (victim / "keepme.txt").write_text("do not delete")
-        adapter = MockPlatformAdapter()
-
-        with pytest.raises(ValueError, match="not a Delta table"):
-            delete_staging_data(str(victim), adapter, _null_logger(), spark=MagicMock())
-
-        assert adapter.deleted_paths == []
-        assert (victim / "keepme.txt").exists()
-
-    def test_no_ops_when_nothing_is_there(self, tmp_path):
-        adapter = MockPlatformAdapter()
-
-        delete_staging_data(str(tmp_path / "never_created"), adapter,
-                            _null_logger(), spark=MagicMock())
-
-        assert adapter.deleted_paths == []
-
-    def test_without_spark_the_previous_behaviour_is_preserved(self, tmp_path):
-        """The guard needs a SparkSession. Absent one, do not silently change
-        behaviour — delete as before, and say in the log that the check was
-        skipped so the gap is visible."""
-        victim = tmp_path / "not_a_delta_table"
-        victim.mkdir()
-        adapter = MockPlatformAdapter()
-
-        delete_staging_data(str(victim), adapter, _null_logger())
-
-        assert adapter.deleted_paths == [str(victim)]
-        assert adapter.delta_table_exists_calls == []
-
-    def test_uc_name_still_skips_entirely(self):
-        """UC names were always a documented no-op — write_staging_data
-        overwrites them — and the guard must not change that."""
-        adapter = MockPlatformAdapter()
-
-        delete_staging_data("catalog.schema.staging_tbl", adapter,
-                            _null_logger(), spark=MagicMock())
-
-        assert adapter.deleted_paths == []
-        assert adapter.delta_table_exists_calls == []

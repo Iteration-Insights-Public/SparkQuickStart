@@ -269,8 +269,6 @@ class TestCreateStagingMainFunction:
         ), patch(
             "spark_quick_start.orchestration.staging_pipeline.write_staging_data",
             return_value=2,
-        ), patch(
-            "spark_quick_start.orchestration.staging_pipeline.delete_staging_data"
         ):
             main = create_staging_main_function(create_df, adapter=adapter)
             result = main(_make_stage_context_str())
@@ -287,11 +285,8 @@ class TestCreateStagingMainFunction:
             raise RuntimeError("source read failed")
 
         adapter = MockPlatformAdapter()
-        with patch(
-            "spark_quick_start.orchestration.staging_pipeline.delete_staging_data"
-        ):
-            main = create_staging_main_function(create_df, adapter=adapter)
-            result = main(_make_stage_context_str())
+        main = create_staging_main_function(create_df, adapter=adapter)
+        result = main(_make_stage_context_str())
 
         assert result.status == "error"
         assert result.has_error is True
@@ -301,9 +296,8 @@ class TestCreateStagingMainFunction:
         def create_df(storage_path, staging_context, global_context, nb_name):
             raise RuntimeError("source read failed")
 
-        with patch("spark_quick_start.orchestration.staging_pipeline.delete_staging_data"):
-            main = create_staging_main_function(create_df, adapter=MockPlatformAdapter())
-            details = main(_make_stage_context_str()).error_details
+        main = create_staging_main_function(create_df, adapter=MockPlatformAdapter())
+        details = main(_make_stage_context_str()).error_details
         assert set(details) == {"error_type", "error_message", "traceback"}
         assert (details["error_type"], details["error_message"]) == ("RuntimeError", "source read failed")
         assert "RuntimeError: source read failed" in details["traceback"]
@@ -324,8 +318,6 @@ class TestCreateStagingMainFunction:
         ), patch(
             "spark_quick_start.orchestration.staging_pipeline.write_staging_data",
             return_value=0,
-        ), patch(
-            "spark_quick_start.orchestration.staging_pipeline.delete_staging_data"
         ):
             main = create_staging_main_function(create_df, adapter=adapter)
             result = main(_make_stage_context_str())
@@ -391,7 +383,7 @@ def test_staging_result_timestamps_are_utc_on_success():
 
     with patch("spark_quick_start.orchestration.staging_pipeline.F"), patch(
         "spark_quick_start.orchestration.staging_pipeline.write_staging_data", return_value=1
-    ), patch("spark_quick_start.orchestration.staging_pipeline.delete_staging_data"):
+    ):
         main = create_staging_main_function(lambda *a: mock_df, adapter=MockPlatformAdapter())
         result = main(_make_stage_context_str())
 
@@ -404,9 +396,8 @@ def test_staging_result_timestamps_are_utc_on_error():
     def create_df(*_args):
         raise RuntimeError("source read failed")
 
-    with patch("spark_quick_start.orchestration.staging_pipeline.delete_staging_data"):
-        main = create_staging_main_function(create_df, adapter=MockPlatformAdapter())
-        result = main(_make_stage_context_str())
+    main = create_staging_main_function(create_df, adapter=MockPlatformAdapter())
+    result = main(_make_stage_context_str())
 
     assert result.status == "error"
     _assert_utc_stamps(result.metrics)
@@ -423,7 +414,7 @@ def _run_stage(create_df, stage_context_str):
     create_df.frame = frame
     with patch("spark_quick_start.orchestration.staging_pipeline.F.lit", MagicMock()), patch(
         "spark_quick_start.orchestration.staging_pipeline.write_staging_data", return_value=1
-    ), patch("spark_quick_start.orchestration.staging_pipeline.delete_staging_data"):
+    ):
         return create_staging_main_function(create_df, adapter=MockPlatformAdapter())(stage_context_str)
 
 
@@ -481,3 +472,110 @@ def test_a_four_parameter_function_is_not_given_extensions():
         return create_df.frame
 
     assert _run_stage(create_df, _make_stage_context_str()).status == "success"
+
+
+# ============================================================================
+# The pre-write drop (F238)
+# ============================================================================
+
+
+class _OrderAdapter(MockPlatformAdapter):
+    """Records drop_delta into a shared event list, with the session it was handed."""
+
+    def __init__(self, events, *, refuse=False):
+        super().__init__()
+        self.events = events
+        self.refuse = refuse
+        self.drop_sessions = []
+
+    def drop_delta(self, spark, identifier):
+        super().drop_delta(spark, identifier)
+        self.drop_sessions.append(spark)
+        self.events.append(("drop", identifier))
+        if self.refuse:
+            raise ValueError(f"Refusing to drop {identifier!r}: it exists but is not a Delta table.")
+
+
+def _run_with_order(create_df, adapter, stage_context_str=None):
+    events = adapter.events
+
+    def write(df, path, _adapter, _logger):
+        events.append(("write", path))
+        return 1
+
+    with patch("spark_quick_start.orchestration.staging_pipeline.F.lit", MagicMock()), patch(
+        "spark_quick_start.orchestration.staging_pipeline.write_staging_data", side_effect=write
+    ):
+        return create_staging_main_function(create_df, adapter=adapter)(
+            stage_context_str or _make_stage_context_str()
+        )
+
+
+def test_the_staging_table_is_dropped_after_the_frame_is_built_and_before_the_write():
+    """F238: drop_delta replaces the hand-written delete, and runs once the frame exists, so the
+    frame's own session serves it and a staging function that raises leaves last run's table."""
+    events = []
+    frame = MagicMock()
+    frame.withColumn.return_value = frame
+
+    def create_df(*_args):
+        events.append(("build", None))
+        return frame
+
+    adapter = _OrderAdapter(events)
+    result = _run_with_order(create_df, adapter)
+
+    assert result.status == "success"
+    assert events == [("build", None), ("drop", "/tmp/staging/test"), ("write", "/tmp/staging/test")]
+    assert adapter.drop_sessions == [frame.sparkSession]
+
+
+def test_a_staging_function_that_raises_leaves_the_staging_table_alone():
+    """F238: nothing is dropped before the business logic has produced a frame."""
+    events = []
+
+    def create_df(*_args):
+        raise RuntimeError("source read failed")
+
+    adapter = _OrderAdapter(events)
+    result = _run_with_order(create_df, adapter)
+
+    assert result.status == "error"
+    assert adapter.drop_delta_calls == []
+
+
+def test_a_unity_catalog_staging_table_is_dropped_too():
+    """F238: the old delete skipped a UC name, so its history grew every run; drop_delta runs
+    DROP TABLE for one."""
+    events = []
+    frame = MagicMock()
+    frame.withColumn.return_value = frame
+    context = json.loads(_make_stage_context_str())
+    context["global_context"]["staging_table_path"] = "cat.sch.Orders__NB_Stage"
+
+    adapter = _OrderAdapter(events)
+    result = _run_with_order(lambda *_a: frame, adapter, json.dumps(context))
+
+    assert result.status == "success"
+    assert adapter.drop_delta_calls == ["cat.sch.Orders__NB_Stage"]
+
+
+def test_a_refused_drop_fails_the_stage_and_writes_nothing():
+    """F238: drop_delta refuses a path that holds something that is not Delta; the stage reports
+    the refusal as its error and does not write over that directory."""
+    events = []
+    frame = MagicMock()
+    frame.withColumn.return_value = frame
+
+    adapter = _OrderAdapter(events, refuse=True)
+    result = _run_with_order(lambda *_a: frame, adapter)
+
+    assert result.status == "error"
+    assert result.error_details["error_type"] == "ValueError"
+    assert ("write", "/tmp/staging/test") not in events
+
+
+def test_passing_spark_warns_that_it_is_deprecated():
+    """F238: the drop uses the staged frame's session, so spark= has no effect left."""
+    with pytest.warns(DeprecationWarning, match=r"spark= has had no effect"):
+        create_staging_main_function(lambda *_a: None, adapter=MockPlatformAdapter(), spark=MagicMock())

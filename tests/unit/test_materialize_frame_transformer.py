@@ -82,7 +82,7 @@ def test_default_frame_key_derives_scratch_path_from_staging_table_path():
     result = t(state, _ctx(staging_table_path="/staging/Entity"))
 
     expected_path = "/staging/Entity_ent_1_0_materialize_target"
-    assert adapter.write_delta_overwrite_calls == [(expected_path, False)]
+    assert adapter.write_delta_overwrite_calls == [(expected_path, True)]
     assert adapter.drop_delta_calls == [expected_path]
     assert adapter.read_delta_calls == [expected_path]
     assert result.frames["target"] is materialized_df
@@ -104,7 +104,7 @@ def test_explicit_frame_key_used_in_scratch_path():
     result = t(state, _ctx(staging_table_path="/staging/Entity"))
 
     expected_path = "/staging/Entity_ent_1_0_materialize_candidates"
-    assert adapter.write_delta_overwrite_calls == [(expected_path, False)]
+    assert adapter.write_delta_overwrite_calls == [(expected_path, True)]
     assert adapter.read_delta_calls == [expected_path]
     assert result.frames["candidates"] is materialized_df
     assert not candidates.method_calls
@@ -193,3 +193,12 @@ def test_cache_strategy_on_serverless_falls_back_to_the_delta_round_trip():
     df.persist.assert_not_called()
     msgs = [c.args[0] for c in logger.info.call_args_list]
     assert sum("materialize_strategy" in m and "serverless" in m for m in msgs) == 1
+
+
+def test_scratch_table_is_none_under_the_cache_strategy_and_named_otherwise():
+    """F240: what LoadOrchestrator drops at the end of the run, for the position it is given."""
+    t = MaterializeFrameTransformer()
+    assert t.scratch_table(_ctx(staging_table_path="/staging/E"), 4) == "/staging/E_ent_1_4_materialize_target"
+    cached = _ctx(staging_table_path="/staging/E")
+    cached.runtime_ctx.materialize_strategy = "cache"
+    assert t.scratch_table(cached, 4) is None

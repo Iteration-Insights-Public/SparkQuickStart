@@ -36,7 +36,7 @@ labelled.
    ```python
    from spark_quick_start.orchestration.staging_pipeline import create_staging_main_function
 
-   main = create_staging_main_function(stage_customers, spark=spark)
+   main = create_staging_main_function(stage_customers)
    ```
 
    - **Fabric:** declare `stage_context_str` in a parameters cell, then end with
@@ -53,7 +53,7 @@ labelled.
      from spark_quick_start.adapters import LocalAdapter
 
      staging_adapter = LocalAdapter()
-     main = create_staging_main_function(stage_customers, adapter=staging_adapter, spark=spark)
+     main = create_staging_main_function(stage_customers, adapter=staging_adapter)
      local_adapter = LocalAdapter(
          notebook_registry={"NB_Stage_Customer": lambda args: main(args["stage_context_str"]).to_json()},
      )

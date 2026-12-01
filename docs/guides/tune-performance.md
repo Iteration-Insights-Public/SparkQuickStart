@@ -80,7 +80,7 @@ no effect.
    A materialize step is a pass over the frame either way: it pays off when the frame is large or expensive to
    compute, and costs more than it saves on a small one. In `"delta"` mode, each step writes a scratch table named from
    `staging_table_path`, `global_context.id` and the step's position, which you cannot choose; it is
-   dropped and rewritten each run, and kept after the run. Keep `id` unique among the load contexts
+   dropped and rewritten each run, and dropped again when the run ends. Keep `id` unique among the load contexts
    that share a `staging_table_path`, and do not run one context twice at once. The names, the
    lifecycle, the tables left behind when a step moves, and the permissions are in
    [Tables the library creates](../reference/load-context.md#tables-the-library-creates).
@@ -95,8 +95,8 @@ no effect.
 
 The load writes the same rows as before, and the steps you changed take less time. Measured
 locally over two `Incremental` loads, the pipeline in step 3 recorded all seven steps, wrote the
-second load's change and new key as SCD2 would, and left two scratch tables beside the staging
-table.
+second load's change and new key as SCD2 would, and wrote two scratch tables, which the run
+drops when it ends.
 
 ```python
 print(result.status, [stage.stage for stage in result.stages])

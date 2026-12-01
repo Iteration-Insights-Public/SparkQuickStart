@@ -119,8 +119,7 @@ def _run_main(fn, stage_context):
     frame.withColumn.return_value = frame
     fn.frame = frame
     with patch("spark_quick_start.orchestration.staging_pipeline.F.lit", MagicMock()), \
-         patch("spark_quick_start.orchestration.staging_pipeline.write_staging_data", return_value=1), \
-         patch("spark_quick_start.orchestration.staging_pipeline.delete_staging_data"):
+         patch("spark_quick_start.orchestration.staging_pipeline.write_staging_data", return_value=1):
         return create_staging_main_function(fn, adapter=MockPlatformAdapter())(stage_context)
 
 

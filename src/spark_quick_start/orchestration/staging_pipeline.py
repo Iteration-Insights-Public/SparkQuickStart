@@ -25,6 +25,7 @@ import logging
 import sys
 import traceback
 import uuid
+import warnings
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -36,7 +37,6 @@ from spark_quick_start.adapters.platform_adapter import PlatformAdapter
 from spark_quick_start.logger import OrchestratorLogger
 from spark_quick_start.orchestration.context_manager import LoadContextManager, parse_context
 from spark_quick_start.orchestration.delta_utils import (
-    delete_staging_data,
     run_with_delta_retry,
     write_staging_data,
 )
@@ -162,16 +162,21 @@ def create_staging_main_function(
         adapter: Platform adapter.  Defaults to ``FabricAdapter()``. A source
             copy without ``fabric_adapter.py`` cannot construct that default, so
             pass ``adapter=`` explicitly on any non-Fabric platform.
-        spark: Optional SparkSession. When supplied, the staging path is
-            confirmed to be a Delta table before the pre-delete removes it —
-            see ``delta_utils.delete_staging_data``. Staging notebooks already
-            have ``spark`` in scope, so passing it is a one-word change.
+        spark: Deprecated and unused: the staging table is dropped with the
+            staged frame's own session (F238). Passing it warns.
         log_init_fn: Optional ``init_logs`` from spark_logging for rich capture.
         get_logs_fn: Optional ``get_logs_json`` from spark_logging.
 
     Returns:
         ``main(stage_context_str: str) -> ExecutionResult``
     """
+    if spark is not None:
+        warnings.warn(
+            "spark= has had no effect since the staging table is dropped with the staged "
+            "frame's own session, and is deprecated; it will be removed. Delete the argument.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
     if adapter is None:
         from spark_quick_start.adapters.fabric_adapter import FabricAdapter
         _adapter: PlatformAdapter = FabricAdapter()
@@ -208,10 +213,6 @@ def create_staging_main_function(
             storage_path = full_context.get("platform_context", {}).get("data_storage_lakehouse_path", "")
             staging_table = global_context["staging_table_path"]
 
-            run_with_delta_retry(
-                lambda: delete_staging_data(staging_table, _adapter, logger, spark=spark)
-            )
-
             # F138: the load's hwm_context, to a function whose signature asks for it.
             extra: dict[str, Any] = {}
             if passes_hwm_context:
@@ -221,6 +222,15 @@ def create_staging_main_function(
             staging_df = create_staging_dataframe_fn(
                 storage_path, staging_context, global_context, current_nb_name, **extra
             ).withColumn("NotebookName", F.lit(_resolve_notebook_name(current_nb_name, staging_table)))
+
+            # Drop last run's table only now that the business logic has produced a frame (F238):
+            # the frame's session serves the drop on every platform, and a staging function that
+            # raises leaves the previous table in place to debug. drop_delta returns quietly when
+            # nothing is there, refuses a path holding something that is not Delta, and runs
+            # DROP TABLE for a Unity Catalog name. Cost: one existence check and the drop, no
+            # Spark action on the data. A staging function must not read its own staging table:
+            # the frame is lazy, and the drop would empty it silently (F129).
+            _adapter.drop_delta(staging_df.sparkSession, staging_table)
 
             # staging is an unfiltered full overwrite of staging_df, so the write's
             # own row count (read for free from Delta commit metadata, see

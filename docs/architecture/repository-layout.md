@@ -81,7 +81,7 @@ submodule imports, sets `__version__` from the installed metadata (`0.0.0+unknow
 | `orchestration/transformers/` | The transformer package and its exports. |
 | `orchestration/transformers/base.py` | `SourceTransformer`, `ProcessTransformer`, `AlwaysRunTransformer` and `LoadContext`. |
 | `orchestration/transformers/state.py` | `PipelineState`, the state passed between steps. |
-| `orchestration/transformers/protocols.py` | `HWMProvider`, `SCDMetricsProvider` and `SourceMetricsProvider`. |
+| `orchestration/transformers/protocols.py` | `HWMProvider`, `SCDMetricsProvider`, `SourceMetricsProvider` and `ScratchTableProvider`. |
 | `orchestration/transformers/_constants.py` | The names steps share, routing columns and the target frame key, and `Constants`, the transformers' copy of the one in `models.py`. |
 | `orchestration/transformers/_pipeline.py` | Re-exports the Delta and SCD functions steps may call. |
 | `orchestration/transformers/_validation.py` | `assert_no_dups`, and nothing else. |

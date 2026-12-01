@@ -9,6 +9,62 @@ Compatibility in [the load-context reference](docs/reference/load-context.md#com
 
 ## [Unreleased]
 
+## [0.6.1] — 2026-11-30
+
+### Added
+
+- `ScratchTableProvider`, a `@runtime_checkable` protocol in
+  `orchestration.transformers.protocols`: a transformer that declares
+  `scratch_table(ctx, stage_index) -> str | None`, naming a Delta scratch table it writes, has that
+  table dropped when the run ends — on success, on failure and after a halt — as the built-in
+  `MaterializeTransformer`, `MaterializeFrameTransformer` and `DQDTransformer` (the last under
+  `eager_materialize_source`) now are. A custom transformer opts in by declaring the method, with no
+  registration or subclassing; returning `None` drops nothing.
+
+### Changed
+
+- **Behavior change:** a load whose source carries a column the existing SCD target lacks now fails, with
+  `ValueError` from `SCDChangeDetectorTransformer` naming the column, before anything is written.
+  Before, under the SCD2 `MERGE`, the column's value went into `scdHash` while the `MERGE` dropped
+  the column, so every key took a new version whose stored hash described a value the table did not
+  hold, and no later run could repair it (measured locally); what the SCD1 merge and the append-only
+  writer did is unverified, and probably an error at the write. Add the column to the target (`ALTER TABLE ... ADD COLUMNS`) before the load
+  that brings it. Names are compared as the session resolves them (`spark.sql.caseSensitive`); a first load, with no target, is not checked;
+  a column a step after the detector adds is not checked either. A target where the session's Delta
+  schema auto-merge would have added the column fails as well (whether auto-merge is on by default on
+  Fabric or Databricks is unverified here). A table already loaded this way is not repaired.
+- **Behavior change:** a staging notebook clears its table with `PlatformAdapter.drop_delta`, after the
+  staging function has returned its frame, instead of deleting it before. A catalog-named staging
+  table, a Unity Catalog name or a Fabric lakehouse `schema.table`, was never deleted and is now
+  dropped every run, so its history no longer grows and its grants, comments and properties are
+  lost each run. For an external staging table, `DROP TABLE` removes only the catalog entry: the
+  write that follows may create a managed table in its place and leave the external files where
+  they are (unverified on a live workspace). A staging function that raises now leaves last run's
+  table in place. A staging
+  function that reads its own staging table used to work on a catalog name and fail on a path; it
+  now silently gets wrong data, so it must not. A path the driver can see that holds something that
+  is not a Delta table is refused whether or not `spark=` is passed. `create_staging_main_function`'s
+  `spark=` no longer has an effect and is deprecated: passing it warns.
+- Scratch tables no longer outlive a run. `LoadOrchestrator.run()` drops the scratch table of every
+  `MaterializeTransformer`, `MaterializeFrameTransformer` and `DQDTransformer` under
+  `eager_materialize_source` when the run ends, on success, on failure and after an early exit; it
+  drops them by name, so a step that wrote and then failed is dropped too. A drop `drop_delta`
+  refuses is logged as a warning; a `DROP TABLE` or delete that fails is still swallowed, as before. To inspect a scratch table, read it during the run. Running one load context twice at
+  once is not supported: the runs share their scratch names. Scratch tables left by earlier versions
+  stay until their step next runs, or until you drop them.
+
+### Removed
+
+- `orchestration.delta_utils.delete_staging_data`, replaced by `drop_delta`.
+
+### Fixed
+
+- A staging notebook or a Materialize step whose output gained or changed a column no longer fails
+  with a Delta schema mismatch when its intermediate table survived from an earlier run. The
+  per-notebook staging table and every scratch table are now overwritten with `overwriteSchema`, so
+  they no longer depend on the delete or drop before the write; a staging shape the context does not
+  declare is still refused, by the merge's check against `staging_table_schema`.
+
 ## [0.6.0] — 2026-11-18
 
 ### Changed

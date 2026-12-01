@@ -73,7 +73,7 @@ class DQDTransformer(SourceTransformer):
 
     With `dqd_context.eager_materialize_source` true, the filtered, watermarked source is written
     once to the scratch table `{staging_table_path}_{id}_0_dqd` (dropped and rewritten on every
-    run; `id` is `global_context.id`, and a source step is at position 0), and the watermark's
+    run, and dropped again when the run ends, F240; `id` is `global_context.id`, and a source step is at position 0), and the watermark's
     aggregation, then every later step, reads that table. The name is built by
     `scratch_table_name`, as the Materialize steps' are, so no other step's can equal it; it relies
     on an `id` that is unique, ignoring case, among the load contexts sharing a
@@ -220,6 +220,22 @@ class DQDTransformer(SourceTransformer):
     @staticmethod
     def _column(name: str, columns: list[str], case_sensitive: bool, path: str) -> Column:
         return resolve_expression(ColumnRef(name, path=path), columns, case_sensitive=case_sensitive)
+
+    def scratch_table(self, ctx: LoadContext, stage_index: int) -> str | None:
+        """ScratchTableProvider (F240): the `eager_materialize_source` scratch table, or None.
+
+        None when the flag is off; when the step has no definition at all, as an unselected DQD
+        source of a staging load under `.set_source(...)` has; and when the name is the configured
+        source itself, which `_scratch_path` refuses at run time: the end-of-run drop must never
+        reach the source. No Spark work.
+        """
+        if self._dqd_definition is None and ctx.dqd_ctx is None:
+            return None
+        definition = self._definition(ctx)
+        if not definition.eager_materialize_source:
+            return None
+        path = scratch_table_name(ctx, stage_index, "dqd")
+        return None if definition.source_identifier == path else path
 
     def _scratch_path(self, definition: DQDContext, ctx: LoadContext) -> str | None:
         """The scratch table for `eager_materialize_source`, or None when it is off; no Spark work."""

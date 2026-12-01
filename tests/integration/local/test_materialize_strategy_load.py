@@ -83,6 +83,23 @@ def _scratch(root: Path) -> list[str]:
 
 
 @pytest.fixture
+def overwritten(monkeypatch):
+    """The base name of every table LocalAdapter overwrote during the test, in order.
+
+    A scratch table no longer outlives run() (F240), so what a run wrote is seen here, not on disk.
+    """
+    seen: list[str] = []
+    real = LocalAdapter.write_delta_overwrite
+
+    def _spy(self, df, identifier, *args, **kwargs):
+        seen.append(Path(identifier).name)
+        return real(self, df, identifier, *args, **kwargs)
+
+    monkeypatch.setattr(LocalAdapter, "write_delta_overwrite", _spy)
+    return seen
+
+
+@pytest.fixture
 def persisted(monkeypatch):
     """Every frame passed to DataFrame.persist during the test."""
     seen: list[DataFrame] = []
@@ -97,30 +114,36 @@ def persisted(monkeypatch):
 
 
 def test_cache_strategy_matches_delta_writes_no_scratch_and_releases_every_frame(
-    spark, tmp_path: Path, persisted,
+    spark, tmp_path: Path, persisted, overwritten,
 ):
     delta_root, cache_root = tmp_path / "delta", tmp_path / "cache"
     delta_root.mkdir()
     cache_root.mkdir()
+    scratch_written = {}
     for root, extra in ((delta_root, {}), (cache_root, {"materialize_strategy": "cache"})):
+        overwritten.clear()
         for val in ("a", "a-changed"):  # second run: a changed row, so the target frame is read
             result = _run(spark, root, val, **extra)
             assert result.status == "success", result.error_details
+        scratch_written[root] = [n for n in overwritten if n.startswith("staging_")]
 
     assert _business_rows(spark, cache_root) == _business_rows(spark, delta_root)
-    assert _scratch(delta_root) != [], "the delta run is expected to write its scratch tables"
-    assert _scratch(cache_root) == [], "cache mode must write no scratch table"
+    assert scratch_written[delta_root] != [], "the delta run is expected to write its scratch tables"
+    assert scratch_written[cache_root] == [], "cache mode must write no scratch table"
+    assert _scratch(delta_root) == [], "a scratch table must not outlive run() (F240)"
+    assert _scratch(cache_root) == []
     assert persisted, "cache mode was expected to persist at least one frame"
     assert all(not f.is_cached for f in persisted), "every cached frame is released after run()"
 
 
 def test_cache_strategy_on_serverless_falls_back_to_the_scratch_table(
-    spark, tmp_path: Path, persisted,
+    spark, tmp_path: Path, persisted, overwritten,
 ):
     result = _run(spark, tmp_path, "a", materialize_strategy="cache", serverless=True)
     assert result.status == "success", result.error_details
     assert persisted == []
-    assert _scratch(tmp_path) == ["staging_cust_1_4_materialize"]
+    assert [n for n in overwritten if n.startswith("staging_")] == ["staging_cust_1_4_materialize"]
+    assert _scratch(tmp_path) == [], "a scratch table must not outlive run() (F240)"
 
 
 

@@ -19,6 +19,7 @@ deterministic: left deterministic, the optimizer copies it into a pushed-down fi
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 from pyspark.sql import functions as F
@@ -174,7 +175,24 @@ def test_the_eager_flag_changes_neither_the_watermark_nor_the_count(spark, tmp_p
     assert eager.metrics["inserted_count"] == plain.metrics["inserted_count"]
 
 
-def test_a_malformed_watermark_still_fails_before_a_write_with_the_eager_flag(spark, tmp_path):
+@pytest.fixture
+def overwritten(monkeypatch):
+    """The base name of every table LocalAdapter overwrote during the test, in order.
+
+    A scratch table no longer outlives run() (F240), so what a run wrote is seen here, not on disk.
+    """
+    seen: list[str] = []
+    real = LocalAdapter.write_delta_overwrite
+
+    def _spy(self, df, identifier, *args, **kwargs):
+        seen.append(Path(identifier).name)
+        return real(self, df, identifier, *args, **kwargs)
+
+    monkeypatch.setattr(LocalAdapter, "write_delta_overwrite", _spy)
+    return seen
+
+
+def test_a_malformed_watermark_still_fails_before_a_write_with_the_eager_flag(spark, tmp_path, overwritten):
     accumulator = _publish_source(spark, 1)
     try:
         result = _pipeline(spark, tmp_path, with_hwm=True, guard=True, materialize=False, eager=True,
@@ -186,9 +204,11 @@ def test_a_malformed_watermark_still_fails_before_a_write_with_the_eager_flag(sp
     assert not (tmp_path / "silver").exists()
     # The failure comes from the aggregation over the scratch table, after the scratch write. The
     # source was not scanned at all (measured: 0): `seq > NULL`, from the value that does not cast,
-    # is folded to an empty filter, so the write held no rows; the scratch table exists, empty.
+    # is folded to an empty filter, so the write held no rows. The scratch table was written, and
+    # the failed run dropped it on the way out (F240).
     assert accumulator.value == 0
-    assert (tmp_path / "scratch_ent_1_0_dqd").exists()
+    assert "scratch_ent_1_0_dqd" in overwritten
+    assert not (tmp_path / "scratch_ent_1_0_dqd").exists()
 
 
 def test_a_source_column_delta_refuses_by_name_loads_with_the_eager_flag(spark, tmp_path, pinned_merge_source):

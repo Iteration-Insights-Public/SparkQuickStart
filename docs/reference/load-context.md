@@ -115,29 +115,36 @@ go: the DQD one under `eager_materialize_source`, and those of any Materialize s
 
 ### Lifecycle
 
-- **Scratch tables** are dropped and rewritten on every run: `drop_delta`, then a Delta overwrite,
-  then a read-back. They are not removed at the end of a run. Each holds a full copy of its frame
-  from the step's last run until the step's next run, and nothing in the library drops it after
-  that. Drop rather than overwrite is deliberate: a Delta overwrite leaves the superseded files on
-  disk until `VACUUM`, and one scratch path was measured at 45 GB holding 2.3 GB of live data. A
-  drop, when it runs, also discards the old schema, so a column change needs no schema evolution.
-- **Staging notebook tables** are rewritten by each notebook run and are never dropped by the
-  library, including after they are merged. For a path, the notebook first deletes the directory
-  recursively and then overwrites it; with `spark=` passed to `create_staging_main_function` it does
-  so only when the path is confirmed to be a Delta table, and without `spark` it deletes without
-  that check and logs it. For a Unity Catalog name there is no delete: the write overwrites the table,
-  and the superseded files stay until `VACUUM`.
+- **Scratch tables** are dropped and rewritten on every run: `drop_delta`, then a Delta overwrite
+  with `overwriteSchema`, then a read-back. They are dropped again when the run ends, on success, on failure and after an
+  early exit: `LoadOrchestrator.run()` derives each step's scratch name from the context and the
+  step's position, and drops it. A step that wrote and then failed is dropped too, and one that
+  never ran costs an existence check. A drop `drop_delta` refuses is logged as a warning and does
+  not change the run's result; a `DROP TABLE` or delete that fails is still swallowed by
+  `drop_delta`, and leaves the table and its copy in place, as the last item says. Drop rather than overwrite is deliberate: a Delta overwrite leaves the superseded files on
+  disk until `VACUUM`, and one scratch path was measured at 45 GB holding 2.3 GB of live data. The
+  overwrite replaces the schema whether or not the drop ran, so a column change needs no schema
+  evolution.
+- **Staging notebook tables** are rewritten by each notebook run and are kept after the run,
+  including after they are merged. Once the staging function has returned its frame, the notebook
+  drops the table with `drop_delta` and then writes it: `DROP TABLE` for a catalog name (a Unity
+  Catalog name, or a Fabric lakehouse `schema.table`), a recursive delete for a path, nothing when
+  no table is there, and a refusal, failing the stage, when a path the driver can see holds
+  something that is not a Delta table. A staging function that raises leaves last run's table in
+  place. One must not read its own staging table: the frame is lazy, and the drop empties it
+  silently on a local path (measured, F129); on Unity Catalog or Spark Connect it may fail instead,
+  *unverified here*. Grants, comments and properties on a catalog staging table do not survive the
+  drop, and for an external table `DROP TABLE` removes only the catalog entry, so the write that
+  follows may create a managed table in its place: *unverified here*. The write carries
+  `overwriteSchema`, so a notebook whose columns changed rewrites its table whether or not the drop
+  ran; the merge's check against `staging_table_schema` refuses a shape the context does not declare.
 - **The merged staging table** is overwritten (with `overwriteSchema`) on every run that has staging
   stages, never deleted first and never dropped, so superseded files stay until `VACUUM`.
 - A drop that fails is swallowed by `drop_delta`, unless it fails with `ValueError` (a name
   `_quote_uc_name` refuses), which propagates; after a swallowed failure the write overwrites whatever is there; a
   path it cannot recognise as Delta (a URI or `/mnt/...` path where `isDeltaTable` answers False) is
-  not dropped either. Both leave superseded files behind until `VACUUM`. The write is then a Delta
-  overwrite without `overwriteSchema`, so it succeeds only while the frame's schema is unchanged: a
-  scratch frame with a new or retyped column fails the write with a Delta schema error (measured
-  locally 2026-10-05: `AnalysisException` `A schema mismatch detected` for a new column,
-  `DELTA_FAILED_TO_MERGE_FIELDS` for a changed type). Drop the table by hand, as in
-  [Tables left behind](#tables-left-behind).
+  not dropped either. Both leave superseded files behind until `VACUUM`. The write that follows
+  carries `overwriteSchema`, so a scratch frame with a new or retyped column still writes.
 
 ### Tables left behind
 
@@ -150,7 +157,8 @@ its last copy of the data:
 - a staging notebook is renamed or removed from `staging_context.stages`;
 - the pipeline is retired.
 
-Removing them is your job. Find them by the names above, then drop a Unity Catalog table with
+Scratch tables written before the end-of-run drop existed (F240) also stay until their step next
+runs at the same name. Removing them is your job. Find them by the names above, then drop a Unity Catalog table with
 `DROP TABLE IF EXISTS cat.sch.tbl_cust_a_3_materialize`, or delete the directory of a path table
 (`notebookutils.fs.rm(path, recurse=True)` on Fabric, `dbutils.fs.rm(path, recurse=True)` on
 Databricks, which is what the adapters call). Retiring a load means removing its merged staging
@@ -163,7 +171,7 @@ The principal that runs the load needs to create, overwrite and drop tables wher
 ownership of (or `MANAGE` on) the tables so it can drop them; *unverified here*, as it is platform
 behaviour. For a path it is write and delete under the parent directory. A principal that can write
 but not drop has its drop error swallowed and the scratch table overwritten instead, so superseded
-files accumulate and a changed scratch schema fails the write, as the last Lifecycle item says.
+files accumulate, as the last Lifecycle item says; the write still replaces the schema (F237).
 
 ### Data and storage
 

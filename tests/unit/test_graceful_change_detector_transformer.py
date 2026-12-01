@@ -307,3 +307,14 @@ def test_the_graceful_variant_takes_a_constructor_separator_and_refuses_a_confli
     with pytest.raises(ValueError, match="hash_separator"):
         _graceful_hash(spark, SCDGracefulChangeDetectorTransformer(hash_separator="|"),
                        _graceful_ctx_with(hash_separator="#"))
+
+
+def test_a_new_column_the_target_lacks_is_refused_by_the_inherited_check(spark):
+    """F242: the graceful hash keeps an added NULL column from making a spurious change, but the
+    column must already be in the target, or the merge would drop every value it later holds."""
+    tgt_without_c = spark.createDataFrame(
+        [("r1", "v1", "v2", 1, 1, "Y", "N", _T0, _MAX_TS, "SYS", "c0", "rk_r1")],
+        StructType([f for f in _TGT_SCHEMA.fields if f.name != "C"]),
+    )
+    with pytest.raises(ValueError, match=r"\['C'\].*ADD COLUMNS"):
+        _run(spark, [("r1", "v1", "v2", None)], tgt_df=tgt_without_c)

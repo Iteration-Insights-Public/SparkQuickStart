@@ -495,7 +495,8 @@ def test_custom_row_key_column_name(spark):
     )
 
     src_df = spark.createDataFrame([{"id": "A", "val": 1}], "id STRING, val INT")
-    state = PipelineState(df=src_df, frames={"target": _empty_target(spark)})
+    # A first load: the default-named empty target lacks `val` and `natKey`, which F242 refuses.
+    state = PipelineState(df=src_df, target_exists=False)
     t = SCDChangeDetectorTransformer()
     result = t(state, ctx)
 
@@ -1437,3 +1438,73 @@ def test_one_step_reused_under_two_contexts_hashes_each_with_its_own_separator(s
 def test_the_separator_is_a_keyword_only_option_defaulting_to_none():
     parameter = inspect.signature(SCDChangeDetectorTransformer).parameters["hash_separator"]
     assert parameter.default is None and parameter.kind is inspect.Parameter.KEYWORD_ONLY
+
+
+# ── F242: a column the existing target lacks is refused, not hashed and dropped ──
+
+_SRC_WITH_TEST = StructType([*_SRC_SCHEMA.fields, StructField("test", StringType(), True)])
+
+
+def test_a_column_the_target_lacks_is_refused_naming_it_and_the_way_on(spark):
+    """F242: hashed but never written by the merge's insert-all, it would leave a stored hash
+    that describes values the table does not hold, which no later run can repair."""
+    src = spark.createDataFrame([("1", "Alice", "a@x.com", "y")], _SRC_WITH_TEST)
+    state = PipelineState(df=src, frames={"target": _target_row(spark, "1", "Alice", "a@x.com", 1, 1)})
+    with pytest.raises(ValueError, match=r"\['test'\].*'/tmp/t'.*ADD COLUMNS.*drop them from the load"):
+        SCDChangeDetectorTransformer()(state, _ctx())
+
+
+def test_every_column_the_target_lacks_is_named(spark):
+    schema = StructType([*_SRC_WITH_TEST.fields, StructField("extra", StringType(), True)])
+    src = spark.createDataFrame([("1", "Alice", "a@x.com", "y", "z")], schema)
+    state = PipelineState(df=src, frames={"target": _target_row(spark, "1", "Alice", "a@x.com", 1, 1)})
+    with pytest.raises(ValueError, match=r"\['test', 'extra'\]"):
+        SCDChangeDetectorTransformer()(state, _ctx())
+
+
+def test_an_existing_but_empty_target_is_checked_too(spark):
+    """An incremental target step whose keys are all new hands on an empty frame of an existing
+    table; the merge into it would drop the column all the same."""
+    src = spark.createDataFrame([("1", "Alice", "a@x.com", "y")], _SRC_WITH_TEST)
+    state = PipelineState(df=src, frames={"target": _empty_target(spark)}, target_exists=True)
+    with pytest.raises(ValueError, match=r"\['test'\]"):
+        SCDChangeDetectorTransformer()(state, _ctx())
+
+
+def test_a_first_load_with_no_target_is_not_checked(spark):
+    src = spark.createDataFrame([("1", "Alice", "a@x.com", "y")], _SRC_WITH_TEST)
+    result = SCDChangeDetectorTransformer()(PipelineState(df=src, target_exists=False), _ctx())
+    assert "test" in result.df.columns
+
+
+def test_a_column_differing_only_by_case_is_the_targets_column(spark):
+    schema = StructType([_SRC_SCHEMA.fields[0], StructField("Name", StringType(), True), _SRC_SCHEMA.fields[2]])
+    src = spark.createDataFrame([("1", "Alice", "a@x.com")], schema)
+    state = PipelineState(df=src, frames={"target": _target_row(spark, "1", "Alice", "a@x.com", 1, 1)})
+    assert "Name" in SCDChangeDetectorTransformer()(state, _ctx()).df.columns
+
+
+def test_the_debug_column_and_the_deleted_flag_signal_need_no_target_column(spark):
+    """The detector's own outputs and the control columns it drops are not the load's columns."""
+    schema = StructType([*_SRC_SCHEMA.fields, StructField("scdDeletedFlag", StringType(), True)])
+    src = spark.createDataFrame([("1", "Alice", "a@x.com", "N")], schema)
+    tgt = _target_row(spark, "1", "Alice", "a@x.com", 1, 1)
+    state = PipelineState(df=src, frames={"target": tgt})
+    result = SCDChangeDetectorTransformer(debug_hash_string_column="_dbg_hash")(state, _ctx())
+    assert "_dbg_hash" in result.df.columns
+
+
+def test_a_case_sensitive_session_compares_names_by_case(spark):
+    """F242, lessons 2026-09-30: resolved as the session does. Under spark.sql.caseSensitive a
+    source `Name` and a target `name` are two columns, and the target lacks `Name`."""
+    schema = StructType([_SRC_SCHEMA.fields[0], StructField("Name", StringType(), True), _SRC_SCHEMA.fields[2]])
+    src = spark.createDataFrame([("1", "Alice", "a@x.com")], schema)
+    tgt = _target_row(spark, "1", "Alice", "a@x.com", 1, 1)
+    previous = spark.conf.get("spark.sql.caseSensitive", "false")
+    spark.conf.set("spark.sql.caseSensitive", "true")
+    try:
+        with pytest.raises(ValueError, match=r"\['Name'\]"):
+            SCDChangeDetectorTransformer()(PipelineState(df=src, frames={"target": tgt}), _ctx())
+    finally:
+        spark.conf.set("spark.sql.caseSensitive", previous)
+
