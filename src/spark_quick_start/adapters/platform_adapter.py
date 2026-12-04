@@ -375,13 +375,15 @@ class PlatformAdapter(ABC):
     def write_delta_create(self, df: DataFrame, identifier: str) -> None:
         """Create a Delta table from *df*, failing if anything is already there (F159).
 
-        `mode("errorifexists")`: an existing table makes it raise instead of writing. The SCD
+        `mode("error")`: an existing table makes it raise instead of writing. Not its synonym
+        `"errorifexists"`, which the Spark Connect client refuses: every first load failed on
+        Databricks serverless with `UNSUPPORTED_OPERATION` (F248). The SCD
         merge (F209) and the Data Vault writers create their tables through it, so an existence
         check that answered False for a table it failed to see cannot turn the first write into
         an overwrite of, or an append over, existing rows. A path holding other files but no Delta log is something Delta's check does not see and
         writes over, so a local path is first asked about through `path_has_content` and refused when it
         holds files and is not a Delta table (F164). The check sees local paths only: a URI path
-        or catalog name answers False there and is left to `errorifexists`. Routes like
+        or catalog name answers False there and is left to `mode("error")`. Routes like
         `write_delta_append`; a portable default no platform overrides. Cost: one write and one
         Delta commit, plus, for a path, one local directory listing (and, only when the listing
         finds entries, a second one of `_delta_log`; no `DeltaTable` call and no Spark action).
@@ -402,7 +404,7 @@ class PlatformAdapter(ABC):
                     "environment. Check the path before retrying; nothing has been written. If the directory holds an "
                     "empty _delta_log, a crashed first write left it: remove the directory by hand."
                 )
-        writer = df.write.format("delta").mode("errorifexists")
+        writer = df.write.format("delta").mode("error")
         if is_name:
             writer.saveAsTable(identifier)
         else:
@@ -775,7 +777,7 @@ class MockPlatformAdapter(PlatformAdapter):
         self.write_delta_overwrite_calls.append((identifier, overwrite_schema))
 
     def write_delta_create(self, df: Any, identifier: str) -> None:
-        # Refuses what errorifexists refuses: anything the mock knows is there.
+        # Refuses what mode("error") refuses: anything the mock knows is there.
         if identifier in self._existing_tables or identifier in self._table_properties:
             raise RuntimeError(f"MockPlatformAdapter: {identifier!r} already exists")
         self.write_delta_create_calls.append(identifier)

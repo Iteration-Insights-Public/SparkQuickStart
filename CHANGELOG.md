@@ -9,6 +9,14 @@ Compatibility in [the load-context reference](docs/reference/load-context.md#com
 
 ## [Unreleased]
 
+## [0.6.2] — 2026-12-03
+
+### Fixed
+
+- A load whose target table does not exist yet can now create it on Spark Connect, including
+  Databricks serverless, where the create failed with `[UNSUPPORTED_OPERATION] errorifexists is not
+  supported.` and wrote nothing. A create still refuses a table that is already there.
+
 ## [0.6.1] — 2026-11-30
 
 ### Added

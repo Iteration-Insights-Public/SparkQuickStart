@@ -282,7 +282,7 @@ class DVSatelliteWriterTransformer(ProcessTransformer):
     stamping, so with a backfilled load time `LoadEndTS - LoadTS` is not a duration.
 
     The target step's answer (`state.target_exists`) decides between creating and merging
-    (F210): False creates through `errorifexists`, so a satellite the step wrongly missed is
+    (F210): False creates through `mode("error")`, so a satellite the step wrongly missed is
     refused and the load fails with it untouched, rather than every key being recorded again.
 
     Cost: one existence check and one metadata read for the seal (plus one `isEmpty()` on an

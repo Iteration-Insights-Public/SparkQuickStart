@@ -2,7 +2,7 @@
 
 The Data Vault writers create their tables through it. `delta_table_exists` swallows errors and
 answers False, so a create that appended would, after a missed check, write every key a hub
-already has a second time. `errorifexists` refuses instead for a Delta table. A path holding
+already has a second time. `mode("error")` refuses instead for a Delta table. A path holding
 other files but no Delta log is not refused by Delta's own check; `path_has_content` refuses
 it (F164).
 """
@@ -104,7 +104,7 @@ def test_a_path_the_adapter_reports_as_holding_files_is_refused_before_any_write
     frame.write.format.assert_not_called()
 
 
-def test_a_delta_table_is_left_to_errorifexists_for_its_own_refusal():
+def test_a_delta_table_is_left_to_the_error_mode_for_its_own_refusal():
     class DeltaThere(_Adapter):
         def path_has_content(self, spark, path):
             return True  # the path, and its _delta_log
@@ -114,7 +114,7 @@ def test_a_delta_table_is_left_to_errorifexists_for_its_own_refusal():
 
     frame = _Frame()
     DeltaThere().write_delta_create(frame, "/vault/hub")
-    frame.write.format.return_value.mode.assert_called_once_with("errorifexists")
+    frame.write.format.return_value.mode.assert_called_once_with("error")
 
 
 def test_a_catalog_name_is_not_checked_as_a_path():

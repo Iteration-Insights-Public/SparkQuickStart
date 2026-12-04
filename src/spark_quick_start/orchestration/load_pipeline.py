@@ -185,14 +185,14 @@ def execute_scd_merge(
 ) -> int:
     """Create the target table if absent, then execute SCD MERGE using the DeltaTable API.
 
-    The table is created with `write_delta_create` (`errorifexists`), not an overwrite (F209).
+    The table is created with `write_delta_create` (`mode("error")`), not an overwrite (F209).
     `delta_table_exists` answers False on any error but a path checked without delta-spark. An empty overwrite of a table that does
     exist replaced its current version, after which the MERGE kept only the batch.
 
     `target_exists` is the target step's answer (`PipelineState.target_exists`). When it is
     given it decides, and the existence is not asked again: the candidates were classified
     against that answer, so a table the target step did not see must not be merged into even
-    if a second check would find it. False creates the table, and `errorifexists` refuses one
+    if a second check would find it. False creates the table, and `mode("error")` refuses one
     that is in fact there; the load fails with the table untouched. None, a pipeline with no
     target step, keeps the check here.
     """
@@ -264,7 +264,7 @@ def execute_append_only(
     `execute_scd_merge` (F210). `delta_table_exists` answers False on any error but a path checked without delta-spark,
     and the candidates were classified against that answer: every staged row `new`. When it is given it
     decides and the existence is not asked again. False creates the table through
-    `write_delta_create` (`errorifexists`) rather than an append, so a table that is in fact
+    `write_delta_create` (`mode("error")`) rather than an append, so a table that is in fact
     there is refused and the load fails with it untouched, where an append would have written
     rows it already holds with status success. True appends. None, a pipeline with no target
     step, keeps the check here and appends either way.
@@ -577,7 +577,7 @@ def capture_write_statistics(
     """Read numOutputRows from Delta history after a write — mirrors capture_merge_statistics for MERGE.
 
     A write to a path is recorded as `WRITE`; one that creates a table by catalog name, through
-    `saveAsTable` with append or errorifexists, as `CREATE TABLE AS SELECT` (seen on Spark 3.5.1
+    `saveAsTable` with append or error, as `CREATE TABLE AS SELECT` (seen on Spark 3.5.1
     with Delta 3.2.0, F159's review). Both are read, or the first load of a table by name would
     report 0 rows written.
     """

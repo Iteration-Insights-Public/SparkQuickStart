@@ -3,7 +3,7 @@
 `delta_table_exists` answers False on any error. When the target step's check misfires, the
 detector classifies every staged row new; the append-only writer then appended rows already in
 the table and a satellite's insert-only MERGE recorded every key again under a new `LoadTS`, both
-with status success. The writers now create on that answer through `errorifexists`, so a table
+with status success. The writers now create on that answer through `mode("error")`, so a table
 that is in fact there is refused. Against real local Delta targets. Requires a working Delta install.
 """
 from __future__ import annotations

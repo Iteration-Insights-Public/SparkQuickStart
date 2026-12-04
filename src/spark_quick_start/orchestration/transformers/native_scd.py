@@ -349,7 +349,7 @@ class NativeSCDAppendOnlyTransformer(ProcessTransformer, HWMProvider):
     run's load time stamps effective-from (F106; it is not checked to increase).
 
     The target step's answer (`state.target_exists`) decides between creating and appending
-    (F210): False creates through `errorifexists`, so a target the step wrongly missed is refused
+    (F210): False creates through `mode("error")`, so a target the step wrongly missed is refused
     and the load fails with it untouched, rather than receiving rows it already holds.
 
     Seal (F211), as NativeSCDMergeTransformer, including its cost: one metadata read of the
