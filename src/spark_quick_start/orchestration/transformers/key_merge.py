@@ -12,8 +12,6 @@ load-time column.
 """
 from __future__ import annotations
 
-from typing import ClassVar
-
 from spark_quick_start.orchestration.transformers._pipeline import execute_key_merge
 from spark_quick_start.orchestration.transformers.base import LoadContext, ProcessTransformer
 from spark_quick_start.orchestration.transformers.state import PipelineState
@@ -24,9 +22,9 @@ _STYLE = "landing"
 class KeyMergeTransformer(ProcessTransformer):
     """Merge the batch into a landing table on the business key; the latest row of a key wins.
 
-    For a load whose `scd_context.scd_type` is `landing`: the key is
-    `scd_context.business_key_column`, the ordering column `hwm_context.hwm_column_name`, and
-    the load time, `global_context.load_timestamp`, is stamped in `scd_context.load_ts_column`.
+    For a load whose `target_context.kind` is `landing`: the key is
+    `target_context.business_key_column`, the ordering column `hwm_context.hwm_column_name`, and
+    the load time, `global_context.load_timestamp`, is stamped in `target_context.properties.load_ts_column`.
     The batch's rows of one key are reduced to the latest; a key the table holds is updated only
     by a newer row; a column the table lacks is added and a retyped one refused; an empty first
     batch creates no table. See `execute_key_merge`.
@@ -45,7 +43,7 @@ class KeyMergeTransformer(ProcessTransformer):
             aggregation. A NULL key matches nothing and would be inserted again on every run.
     """
 
-    required_scd_type: ClassVar[str] = _STYLE
+    target_kinds = frozenset({_STYLE})
 
     def __init__(self, *, check_keys: bool = True) -> None:
         self.check_keys = check_keys
@@ -55,7 +53,8 @@ class KeyMergeTransformer(ProcessTransformer):
     def _run(self, state: PipelineState, ctx: LoadContext) -> PipelineState:
         from spark_quick_start.logger import OrchestratorLogger
 
-        ctx.scd_ctx.require_scd_type(type(self).__name__, _STYLE)
+        # The style's own view (F249): a landing step cannot read an SCD or Data Vault field.
+        s = ctx.target_ctx.landing_config(type(self).__name__)
         if ctx.hwm_ctx is None:
             raise ValueError(
                 f"{type(self).__name__}: a landing load orders each key's rows by "
@@ -66,9 +65,9 @@ class KeyMergeTransformer(ProcessTransformer):
         assert target is not None, "validate_all() requires global_context.target_table_path"
         self.inserted, self.updated = execute_key_merge(
             self._spark, self._adapter, state.df, target,
-            key=ctx.scd_ctx.business_key_column,
+            key=ctx.target_ctx.business_key_column,
             ordering=ctx.hwm_ctx.hwm_column_name,
-            load_ts_column=ctx.scd_ctx.load_ts_column,
+            load_ts_column=s.load_ts_column,
             load_ts=ctx.global_ctx.load_timestamp_utc,
             logger=self._logger or OrchestratorLogger(),
             check_nulls=self.check_keys,

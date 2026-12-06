@@ -14,15 +14,16 @@ import inspect
 import textwrap
 
 import _arch
+from _wrapper_checks import (
+    orchestrator_wrapper_problems,
+    service_assignment_problems,
+    step_takers_problems,
+)
 
 from spark_quick_start.orchestration.transformers.base import (
     AlwaysRunTransformer,
     ProcessTransformer,
     SourceTransformer,
-)
-from spark_quick_start.orchestration.transformers.conditional import ConditionalTransformer
-from spark_quick_start.orchestration.transformers.conditional_source import (
-    ConditionalSourceTransformer,
 )
 from spark_quick_start.orchestration.transformers.protocols import (
     HWMProvider,
@@ -30,32 +31,22 @@ from spark_quick_start.orchestration.transformers.protocols import (
     SourceMetricsProvider,
 )
 
-# The classes that own a template and are allowed to define it.
+# The classes that own a template and are allowed to define it. The wrappers are not among
+# them: since F247 they are no transformers, so they need no exception.
 _TEMPLATE_OWNERS = {
     SourceTransformer,
     ProcessTransformer,
     AlwaysRunTransformer,
-    ConditionalTransformer,
-    ConditionalSourceTransformer,
 }
 
-# Every wrapper that holds an inner transformer. LoadOrchestrator._unwrap must
-# resolve each one, or the inner transformer's metrics vanish silently.
-_WRAPPERS = {ConditionalTransformer, ConditionalSourceTransformer}
-
-# Services injected at .run() time. A constructor must not require any of them.
-# orchestrator.py's _run_pipeline sets _spark/_adapter/_logger/_metrics_collector and
-# _stage_index unconditionally on every transformer; _ctx_manager only conditionally
-# (behind a hasattr guard) — which is exactly why it must not be constructor-required
-# either: the sanctioned shape is a class attribute default (see StagingTransformer),
-# filled in by the orchestrator when present.
+# Services injected at .run() time, by steps.inject_services only (F247). A constructor must
+# not require any of them. The _ctx_manager injection was removed in F247.
 _SERVICE_PARAMS = {
     "spark",
     "adapter",
     "logger",
     "metrics_collector",
     "stage_index",
-    "ctx_manager",
 }
 
 
@@ -148,38 +139,86 @@ def test_no_transformer_requires_a_service_in_its_constructor() -> None:
     )
 
 
-def test_every_wrapper_is_resolved_by_unwrap() -> None:
-    """A new wrapper not added to _unwrap() makes its inner transformer's metrics vanish.
+# ── Wrappers: one protocol, one resolver, one injector (F247) ───────────────────────────
+# The checks live in _wrapper_checks.py; their mutations and controls in test_wrapper_checks.py.
 
-    _unwrap is defined inside LoadOrchestrator.run(), so it is not importable.
-    This asserts on the source text — weaker than calling it, and still the only
-    check available without restructuring run().
-    """
-    # The function's exact extent, via AST. This used to slice `body[1][:1200]` — a magic
-    # window with roughly 512 characters of slack, which fails safe but silently narrows as
-    # _unwrap() grows (F19 item 6). A text split on the next `def ` is no better here:
-    # _unwrap is a *nested* function, so the next 4-space def is the enclosing method's
-    # sibling and the window would cover the whole of run(), letting a wrapper mentioned
-    # anywhere in that method satisfy the assertion falsely.
-    #
-    # Body only, not the whole node: the surrounding comments name both wrappers in prose,
-    # so including them would make this pass on documentation rather than on code — which
-    # is exactly how a first attempt at proving this assertion fires fooled itself.
+
+def _library_classes() -> list[type]:
+    """Every class defined in a module of the library, every module imported first."""
+    import importlib
+    import inspect as _inspect
+    import pkgutil
+
+    import spark_quick_start
+
+    classes: dict[int, type] = {}
+    for info in pkgutil.walk_packages(spark_quick_start.__path__, "spark_quick_start."):
+        try:
+            module = importlib.import_module(info.name)
+        except ImportError:  # an optional platform SDK, absent here (dual-shipping)
+            continue
+        for _name, obj in _inspect.getmembers(module, _inspect.isclass):
+            if obj.__module__.startswith("spark_quick_start"):
+                classes[id(obj)] = obj
+    return list(classes.values())
+
+
+def test_a_composite_step_owns_no_lifecycle() -> None:
+    """A wrapper is no transformer (F247): it owns no lifecycle hook, copies no template, and
+    no transformer defines the protocol's methods. Every module of the library is read."""
+    from _wrapper_checks import composite_lifecycle_problems
+
+    from spark_quick_start.orchestration.transformers.base import _TransformerBase
+
+    templates = {"__call__": ProcessTransformer.__call__, "produce": SourceTransformer.produce,
+                 "before_run": _TransformerBase.before_run, "after_run": _TransformerBase.after_run}
+    classes = _library_classes()
+    names = {c.__name__ for c in classes}
+    assert {"ConditionalTransformer", "ConditionalSourceTransformer"} <= names
+    problems = composite_lifecycle_problems(classes, _TransformerBase, templates)
+    assert not problems, (
+        "a composite owns a lifecycle, or a transformer defines the CompositeStep methods "
+        f"(rule: transformer-contract, F247): {problems}"
+    )
+
+
+def test_no_instance_sets_a_protocol_member() -> None:
+    from _wrapper_checks import instance_protocol_member_problems
+
+    problems = instance_protocol_member_problems(_package_sources())
+    assert not problems, (
+        "kind, possible_steps and active_step are set on the class, never on an instance (F247): "
+        f"{problems}"
+    )
+
+
+def _package_sources() -> list[tuple[str, str]]:
+    return [(_arch.rel(path), path.read_text(encoding="utf-8")) for path in _arch.package_files()]
+
+
+def test_a_class_that_takes_a_step_is_a_composite_step() -> None:
+    problems = step_takers_problems(_package_sources())
+    assert not problems, (
+        "a class that holds a step must implement CompositeStep (kind, possible_steps(), "
+        "active_step()), or the orchestrator cannot reach the step it holds (rule: "
+        f"transformer-contract, F247): {problems}"
+    )
+
+
+def test_the_orchestrator_reaches_inside_a_wrapper_only_through_the_resolver() -> None:
     path = _arch.SRC / "orchestration" / "orchestrator.py"
-    source = path.read_text(encoding="utf-8")
-    unwrap = next(
-        (n for n in ast.walk(_arch.tree(path))
-         if isinstance(n, ast.FunctionDef) and n.name == "_unwrap"),
-        None,
+    problems = orchestrator_wrapper_problems(path.read_text(encoding="utf-8"))
+    assert not problems, (
+        "orchestrator.py names a wrapper or reads its inner step; use transformers/steps.py "
+        f"(possible_leaves, active_leaves), so a new wrapper needs no edit here (F247): {problems}"
     )
-    assert unwrap is not None, "LoadOrchestrator.run() no longer defines _unwrap()"
-    unwrap_code = "\n".join(
-        ast.get_source_segment(source, stmt) or "" for stmt in unwrap.body
-    )
-    missing = [cls.__name__ for cls in _WRAPPERS if cls.__name__ not in unwrap_code]
-    assert not missing, (
-        "a wrapper transformer is not resolved by LoadOrchestrator's _unwrap(). Its "
-        f"inner transformer's HWM and SCD metrics will be silently dropped: {missing}"
+
+
+def test_services_are_injected_in_one_place() -> None:
+    problems = service_assignment_problems(_package_sources())
+    assert not problems, (
+        "a service is set on another object outside transformers/steps.py:inject_services; "
+        f"inject through it, so every step a wrapper may run gets it (F247): {problems}"
     )
 
 

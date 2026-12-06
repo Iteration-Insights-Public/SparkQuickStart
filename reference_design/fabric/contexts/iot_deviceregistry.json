@@ -27,11 +27,13 @@
     "hwm_column_name": "modified_at",
     "hwm_value": null
   },
-  "scd_context": {
-    "scd_type": "scd2",
+  "target_context": {
+    "kind": "scd2",
     "load_type": "Incremental",
     "business_key_column": "scdRowKey",
-    "row_key_column": "scdRowKey"
+    "properties": {
+      "row_key_column": "scdRowKey"
+    }
   },
   "runtime_context": {
     "correlation_id": "${job_run_id}",

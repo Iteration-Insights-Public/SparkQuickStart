@@ -43,7 +43,7 @@ from pyspark.sql.types import (
 
 from spark_quick_start.adapters.platform_adapter import PlatformAdapter
 from spark_quick_start.orchestration.column_policy import ColumnNamingPolicy
-from spark_quick_start.orchestration.models import Constants, SCDContext
+from spark_quick_start.orchestration.models import Constants, TargetContext
 from spark_quick_start.orchestration.validation import compare_schemas_primitive_ignore_order
 
 __all__ = [
@@ -119,42 +119,46 @@ def load_staged_dataframe(
 
 def load_target_dataframe(
     spark: SparkSession,
-    scd_ctx: SCDContext,
+    target_ctx: TargetContext,
     target_table: str,
     adapter: PlatformAdapter,
     logger: Any,
 ) -> tuple[Any, DataFrame | None]:
     """Read current-flag records from the Silver Delta table."""
+    # The style's own view (F249): the SCD merge cannot read a Data Vault field.
+    s = target_ctx.scd_config("load_target_dataframe")
     if not adapter.delta_table_exists(spark, target_table):
         logger.warning(f"Target table does not exist yet: {target_table}")
         return None, None
 
     dt = adapter.resolve_delta_table(spark, target_table)
     silver_df = dt.toDF().filter(
-        col(scd_ctx.current_flag_column) == scd_ctx.current_flag_value
+        col(s.current_flag_column) == s.current_flag_value
     )
     logger.info("Target table loaded.")
     return dt, silver_df
 
 
-def _build_merge_condition(scd_ctx: SCDContext) -> str:
+def _build_merge_condition(target_ctx: TargetContext) -> str:
     """Build the MERGE ON condition string used by the SCD merge."""
-    bk = scd_ctx.business_key_column
+    # The style's own view (F249): the SCD merge cannot read a Data Vault field.
+    k, s = target_ctx.core, target_ctx.scd_config("_build_merge_condition")
+    bk = k.business_key_column
     cond = (
         f"tgt.`{bk}` = src.`{bk}` "
-        f"AND tgt.`{scd_ctx.source_system_column}` = src.`{scd_ctx.source_system_column}`"
+        f"AND tgt.`{k.source_system_column}` = src.`{k.source_system_column}`"
     )
-    if scd_ctx.scd_type == "scd2":
-        cond += f" AND tgt.`{scd_ctx.version_column}` = src.`{scd_ctx.version_column}`"
+    if k.kind == "scd2":
+        cond += f" AND tgt.`{s.version_column}` = src.`{s.version_column}`"
         # Only match ACTIVE rows (currentFlag=Y). Closed-out rows (N) must never be matched
         # again — without this guard, "new" candidates with scdVersion=1 accidentally match
         # previously closed-out scdVersion=1 rows, producing MATCHED UPDATEs instead of
         # NOT MATCHED INSERTs and causing an infinite close-out cycle.
-        cond += f" AND tgt.`{scd_ctx.current_flag_column}` = '{scd_ctx.current_flag_value}'"
+        cond += f" AND tgt.`{s.current_flag_column}` = '{s.current_flag_value}'"
     return cond
 
 
-def _scd1_update_columns(scd_ctx: SCDContext, candidate_columns: Sequence[str]) -> list[str]:
+def _scd1_update_columns(target_ctx: TargetContext, candidate_columns: Sequence[str]) -> list[str]:
     """Return the columns an SCD1 MERGE writes on a matched row (F150).
 
     The business columns (every candidate column that is not one of the context's nine meta
@@ -163,19 +167,19 @@ def _scd1_update_columns(scd_ctx: SCDContext, candidate_columns: Sequence[str]) 
     key, effective-to and source system columns are the row's identity or constant under SCD1
     and are never updated. Pure Python: no Spark action.
     """
-    # Each ColumnNamingPolicy field is an SCDContext attribute holding the resolved name, so a
+    # Each ColumnNamingPolicy field is an TargetContext attribute holding the resolved name, so a
     # field added to the policy is excluded here without an edit.
-    meta = {getattr(scd_ctx, f.name) for f in dataclasses.fields(ColumnNamingPolicy)}
+    meta = {getattr(target_ctx, f.name) for f in dataclasses.fields(ColumnNamingPolicy)}
     rewritten = (
-        scd_ctx.current_flag_column, scd_ctx.effective_from_column, scd_ctx.hash_column,
-        scd_ctx.deleted_flag_column, scd_ctx.version_column, scd_ctx.correlation_id_column,
+        target_ctx.current_flag_column, target_ctx.effective_from_column, target_ctx.hash_column,
+        target_ctx.deleted_flag_column, target_ctx.version_column, target_ctx.correlation_id_column,
     )
     return [c for c in candidate_columns if c not in meta] + list(rewritten)
 
 
 def execute_scd_merge(
     spark: SparkSession,
-    scd_ctx: SCDContext,
+    target_ctx: TargetContext,
     target_table: str,
     staging_view_name: str,
     adapter: PlatformAdapter,
@@ -196,6 +200,8 @@ def execute_scd_merge(
     that is in fact there; the load fails with the table untouched. None, a pipeline with no
     target step, keeps the check here.
     """
+    # The style's own view (F249): the SCD merge cannot read a Data Vault field.
+    k, s = target_ctx.core, target_ctx.scd_config("execute_scd_merge")
     candidates = spark.table(staging_view_name)
 
     try:
@@ -209,31 +215,31 @@ def execute_scd_merge(
         pre_version = int(dt.history(1).selectExpr("max(version)").collect()[0][0] or -1)
         logger.info(f"Pre-merge version: {pre_version}")
 
-        merge_cond = _build_merge_condition(scd_ctx)
+        merge_cond = _build_merge_condition(target_ctx)
 
-        if scd_ctx.scd_type == "scd2":
+        if k.kind == "scd2":
             update_set = {
-                scd_ctx.current_flag_column: F.col(f"src.{scd_ctx.current_flag_column}"),
-                scd_ctx.effective_to_column: F.col(f"src.{scd_ctx.effective_to_column}"),
-                scd_ctx.hash_column: F.col(f"src.{scd_ctx.hash_column}"),
-                scd_ctx.deleted_flag_column: F.col(f"src.{scd_ctx.deleted_flag_column}"),
+                s.current_flag_column: F.col(f"src.{s.current_flag_column}"),
+                s.effective_to_column: F.col(f"src.{s.effective_to_column}"),
+                s.hash_column: F.col(f"src.{s.hash_column}"),
+                s.deleted_flag_column: F.col(f"src.{s.deleted_flag_column}"),
             }
         else:  # scd1
-            update_set = {c: F.col(f"src.{c}") for c in _scd1_update_columns(scd_ctx, candidates.columns)}
+            update_set = {c: F.col(f"src.{c}") for c in _scd1_update_columns(target_ctx, candidates.columns)}
 
         builder = dt.alias("tgt").merge(candidates.alias("src"), merge_cond)
         not_matched_condition = None
-        if scd_ctx.scd_type == "scd1":
+        if k.kind == "scd1":
             # F110: an SCD1 delete is a soft delete. A deleted candidate (the only kind carrying
             # the deleted flag value; new and changed ones carry the not-deleted one) flags the matched row and stamps
             # effective-from and the correlation id, and nothing else: the row keeps its business
             # columns, hash and version. The clause precedes the update, which would overwrite them.
             # Null-safe: a NULL flag is not a delete, and NOT (NULL) would drop the row from the insert.
-            # The value is the context's, validated to carry no quote (SCDContext.validate, F106).
-            deleted = f"src.`{scd_ctx.deleted_flag_column}` <=> '{scd_ctx.deleted_flag_value}'"
+            # The value is the context's, validated to carry no quote (TargetContext.validate, F106).
+            deleted = f"src.`{s.deleted_flag_column}` <=> '{s.deleted_flag_value}'"
             soft_delete_set = {
                 c: F.col(f"src.{c}")
-                for c in (scd_ctx.deleted_flag_column, scd_ctx.effective_from_column, scd_ctx.correlation_id_column)
+                for c in (s.deleted_flag_column, s.effective_from_column, k.correlation_id_column)
             }
             builder = builder.whenMatchedUpdate(condition=deleted, set=soft_delete_set)
             # A deleted candidate with no target row is never inserted as a flagged row.
@@ -519,7 +525,7 @@ def execute_key_merge(
         raise ValueError(
             f"the landing batch already has a column {load_ts_column!r}, which the writer stamps "
             "with the load time; rename it in the source step, or name another "
-            "scd_context.load_ts_column."
+            "target_context.properties.load_ts_column."
         )
     batch = latest_per_key(rows, key, ordering).withColumn(load_ts_column, lit(load_ts))
 
@@ -659,6 +665,19 @@ def get_high_watermark(
     dt = adapter.resolve_delta_table(spark, target_table)
     hwm = dt.toDF().agg({hwm_column: "max"}).collect()[0][0]
     return str(hwm) if hwm is not None else ""
+
+
+def latest_watermark(df: DataFrame, column: str) -> str | None:
+    """The latest value of *column* in *df*, as a source step reports a watermark.
+
+    `F.max` cast to string by Spark, so a timestamp renders in `spark.sql.session.timeZone` and
+    in Spark's own format, as `StagingTransformer` and the landing fallback both need (F250);
+    the column is backtick-quoted, so a name holding a dot is a column, not a path. `None` when
+    *df* is empty or the column holds only nulls. One Spark action: an aggregation over *df*.
+    """
+    quoted = "`" + column.replace("`", "``") + "`"
+    value: str | None = df.agg(F.max(F.col(quoted)).cast("string")).collect()[0][0]
+    return value
 
 
 def log_runtime(spark: SparkSession, execution_stage: str, logger: Any) -> None:

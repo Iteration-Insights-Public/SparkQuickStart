@@ -4,9 +4,9 @@ staging.py — StagingTransformer.
 Wraps the staging notebook execution branch previously in
 LoadOrchestrator._execute_data_acquisition() (Branch A).
 
-StagingTransformer requires a LoadContextManager instance (it calls
-ctx_manager.build_staging_phase_context(idx, nb_name)). The pipeline
-runner wires _ctx_manager at .run() time alongside _spark/_adapter.
+StagingTransformer builds each notebook's phase from the LoadContext its _produce
+receives (F254); it no longer needs the LoadContextManager the pipeline runner used to
+inject as _ctx_manager.
 
 Structural exception: this transformer intentionally imports
 notebook_executor.NotebookExecutor and staging_pipeline.execute_staging_phases
@@ -19,11 +19,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from pyspark.sql import functions as F
-
 from spark_quick_start.orchestration.notebook_executor import NotebookExecutor
 from spark_quick_start.orchestration.staging_pipeline import execute_staging_phases
 from spark_quick_start.orchestration.transformers._pipeline import (
+    latest_watermark,
     load_staged_dataframe,
     validate_and_merge_staging_tables,
 )
@@ -33,18 +32,13 @@ from spark_quick_start.orchestration.transformers.state import PipelineState
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame
 
-    from spark_quick_start.orchestration.context_manager import LoadContextManager
-
 
 class StagingTransformer(SourceTransformer):
     """Execute staging notebooks and return the merged staged DataFrame.
 
     Supports sequential, parallel, and batched-parallel execution modes
-    as configured in the LoadContextManager's runtime_ctx.
-
-    Requires _ctx_manager to be wired by the pipeline runner before produce()
-    is called. _ctx_manager provides build_staging_phase_context() used by
-    execute_staging_phases.
+    as configured in the load context's runtime_context. Each notebook's phase is
+    built from the LoadContext ``_produce`` receives (F254).
 
     After produce(): .source_count/.target_count are set from the sum of
     every staging notebook's own metrics (each notebook computes these for
@@ -61,8 +55,6 @@ class StagingTransformer(SourceTransformer):
     provider, as before.
     """
 
-    _ctx_manager: LoadContextManager | None = None
-
     def __init__(self) -> None:
         self.source_count: int | None = None
         self.target_count: int | None = None
@@ -74,11 +66,7 @@ class StagingTransformer(SourceTransformer):
     def _produce(self, ctx: LoadContext) -> PipelineState:
         from spark_quick_start.logger import OrchestratorLogger
 
-        assert (self._ctx_manager is not None and self._ctx_manager.staging_ctx is not None
-                and self._ctx_manager.global_ctx is not None
-                and self._ctx_manager.global_ctx.staging_table_path is not None), (
-            "the orchestrator injects a parsed context manager before the source runs")
-        if not self._ctx_manager.staging_ctx.stages:
+        if not ctx.staging_ctx.stages:
             # validate_all() accepts a context with no stages when another source is named
             # (F222), so this step refuses one itself rather than run zero notebooks.
             raise ValueError(
@@ -86,26 +74,26 @@ class StagingTransformer(SourceTransformer):
                 "(staging_context.stages is empty); compose the source step the context names."
             )
 
+        staging_table_path = ctx.global_ctx.staging_table_path
+        assert staging_table_path is not None, "validate_all() requires global_context.staging_table_path"
         logger = self._logger or OrchestratorLogger()
         executor = NotebookExecutor(self._adapter, logger)
 
-        table_paths, self.source_count, self.target_count = execute_staging_phases(
-            self._ctx_manager, executor, logger
-        )
+        table_paths, self.source_count, self.target_count = execute_staging_phases(ctx, executor, logger)
 
         # staging_table_schema is required whenever there are staging stages: validate_all()
         # refuses a context without it before any notebook runs (F107), so the merge is unconditional.
         validate_and_merge_staging_tables(
             self._spark,
             table_paths,
-            self._ctx_manager.global_ctx.staging_table_schema,
-            self._ctx_manager.global_ctx.staging_table_path,
+            ctx.global_ctx.staging_table_schema,
+            staging_table_path,
             self._adapter,
             logger,
         )
 
         df = load_staged_dataframe(
-            self._spark, self._ctx_manager.global_ctx.staging_table_path, self._adapter, logger
+            self._spark, staging_table_path, self._adapter, logger
         )
         self._report_watermark(df, ctx)
         return PipelineState(df=df)
@@ -124,8 +112,7 @@ class StagingTransformer(SourceTransformer):
         resolved = self._staged_column(df, column)
         self.hwm_column = column
         self.hwm_before = None if hwm.hwm_value is None else str(hwm.hwm_value)
-        quoted = "`" + resolved.replace("`", "``") + "`"
-        latest = df.agg(F.max(F.col(quoted)).cast("string")).collect()[0][0]
+        latest = latest_watermark(df, resolved)
         self.hwm_after = self.hwm_before if latest is None else latest
 
     def _staged_column(self, df: DataFrame, column: str) -> str:

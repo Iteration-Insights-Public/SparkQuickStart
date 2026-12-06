@@ -36,7 +36,7 @@ def _context(root):
     return json.dumps({
         "global_context": {"id": "ent_1", "entity_name": "Customer", "source_system": "CRM",
                            "target_table_path": f"{root}/silver/customer", "staging_table_path": f"{root}/unused"},
-        "scd_context": {"business_key_column": "id"},
+        "target_context": {'kind': 'scd2', 'business_key_column': 'id', 'properties': {}},
         "runtime_context": {"correlation_id": "guard-1", "pipeline_name": "customer", "application_name": "crm"},
         "logging_context": {"logging_level": "INFO", "log_file_name": "customer", "log_file_dir": f"{root}/logs"},
         "dqd_context": {"source_kind": "delta", "source_identifier": f"{root}/bronze/customers",

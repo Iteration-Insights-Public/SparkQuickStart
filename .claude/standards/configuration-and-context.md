@@ -6,7 +6,7 @@ description: One JSON load context, each section validating itself. Where new co
 # Configuration and context
 
 - All runtime input arrives as **one JSON string** with five required sections
-  (`global_context`, `staging_context`, `scd_context`, `runtime_context`,
+  (`global_context`, `staging_context`, `target_context`, `runtime_context`,
   `logging_context`), the optional `hwm_context`, `dqd_context` and `extensions_context`, and
   `platform_context`, which the library fills and a load context may not carry. Parsing and
   placeholder substitution (`{DataStorageLakehouse}`, `{DataEngineeringLakehouse}`) live in

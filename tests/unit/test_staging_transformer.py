@@ -14,8 +14,8 @@ from spark_quick_start.orchestration.models import (
     GlobalContext,
     LoggingContext,
     RuntimeContext,
-    SCDContext,
     StagingContext,
+    TargetContext,
 )
 from spark_quick_start.orchestration.transformers.base import LoadContext, SourceTransformer
 from spark_quick_start.orchestration.transformers.staging import StagingTransformer
@@ -29,9 +29,10 @@ def _ctx() -> LoadContext:
             "id": "ent_1",
             "entity_name": "E", "source_system": "S",
             "target_table_path": "/t", "staging_table_path": "/s",
+            "staging_table_schema": {"type": "struct", "fields": []},
         }),
-        staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({"business_key_column": "id"}),
+        staging_ctx=StagingContext({"stages": [{"nb_name": "A"}, {"nb_name": "B"}]}),
+        target_ctx=TargetContext({'kind': 'scd2', 'business_key_column': 'id', 'properties': {}}),
         runtime_ctx=RuntimeContext({"correlation_id": "abc", "pipeline_name": "p", "application_name": "a"}),
         logging_ctx=LoggingContext({}),
     )
@@ -50,10 +51,6 @@ def test_source_count_and_target_count_default_to_none():
 def test_produce_captures_counts_from_execute_staging_phases():
     """The (paths, source_count, target_count) tuple execute_staging_phases
     returns must end up on self.source_count/self.target_count."""
-    ctx_manager = MagicMock()
-    ctx_manager.global_ctx.staging_table_schema = {"type": "struct", "fields": []}
-    ctx_manager.global_ctx.staging_table_path = "/s"
-
     mock_df = MagicMock()
 
     with patch(f"{_MODULE}.NotebookExecutor"), \
@@ -61,7 +58,6 @@ def test_produce_captures_counts_from_execute_staging_phases():
          patch(f"{_MODULE}.execute_staging_phases", return_value=(["/s__A", "/s__B"], 226886, 226886)), \
          patch(f"{_MODULE}.load_staged_dataframe", return_value=mock_df):
         t = StagingTransformer()
-        t._ctx_manager = ctx_manager
         t._spark = MagicMock()
         t._adapter = MockPlatformAdapter()
         t._logger = MagicMock()
@@ -80,10 +76,8 @@ def test_produce_merges_staging_tables_when_schema_is_configured():
     load_staged_dataframe then reads. A context without the schema is refused at
     validation (F107), so the step has no skip branch.
     """
-    schema = {"type": "struct", "fields": []}
-    ctx_manager = MagicMock()
-    ctx_manager.global_ctx.staging_table_schema = schema
-    ctx_manager.global_ctx.staging_table_path = "/s"
+    ctx = _ctx()
+    schema = ctx.global_ctx.staging_table_schema
 
     spark, adapter, logger = MagicMock(), MockPlatformAdapter(), MagicMock()
 
@@ -92,11 +86,10 @@ def test_produce_merges_staging_tables_when_schema_is_configured():
          patch(f"{_MODULE}.validate_and_merge_staging_tables") as mock_merge, \
          patch(f"{_MODULE}.load_staged_dataframe", return_value=MagicMock()):
         t = StagingTransformer()
-        t._ctx_manager = ctx_manager
         t._spark = spark
         t._adapter = adapter
         t._logger = logger
-        t._produce(_ctx())
+        t._produce(ctx)
 
     mock_merge.assert_called_once()
     args = mock_merge.call_args[0]

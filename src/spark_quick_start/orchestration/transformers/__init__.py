@@ -50,6 +50,7 @@ from spark_quick_start.orchestration.transformers.protocols import (
 )
 from spark_quick_start.orchestration.transformers.staged_key_guard import StagedKeyGuardTransformer
 from spark_quick_start.orchestration.transformers.staging import StagingTransformer
+from spark_quick_start.orchestration.transformers.steps import CompositeStep
 from spark_quick_start.orchestration.transformers.target import (
     SCDIncrementalTargetTableTransformer,
     SCDTargetTableTransformer,
@@ -58,6 +59,7 @@ from spark_quick_start.orchestration.transformers.target import (
 __all__ = [
     "AlwaysRunTransformer",
     "CandidateGuardTransformer",
+    "CompositeStep",
     "ConditionalSourceTransformer",
     "ConditionalTransformer",
     "DQDTransformer",

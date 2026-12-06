@@ -13,6 +13,7 @@ import pytest
 
 from spark_quick_start.adapters.local_adapter import LocalAdapter
 from spark_quick_start.orchestration import KeyMergeTransformer, LoadOrchestrator, PipelineState
+from spark_quick_start.orchestration.context_migration import migrate_scd_context
 from spark_quick_start.orchestration.transformers import SourceTransformer
 
 
@@ -46,7 +47,7 @@ def _context(root, load_timestamp, **scd):
         "global_context": {"id": "ent_1", "entity_name": "Customer", "source_system": "BC_Contoso",
                            "target_table_path": f"{root}/raw/bc_contoso_customer",
                            "staging_table_path": f"{root}/unused", "load_timestamp": load_timestamp},
-        "scd_context": {"scd_type": "landing", "business_key_column": "id", **scd},
+        "target_context": migrate_scd_context({"scd_type": "landing", "business_key_column": "id", **scd}),
         "runtime_context": {"correlation_id": "c", "pipeline_name": "p", "application_name": "a"},
         "logging_context": {"logging_level": "INFO", "log_file_name": "l", "log_file_dir": f"{root}/logs"},
         "hwm_context": {"hwm_column_name": "modified_at"},
@@ -137,7 +138,7 @@ def test_the_counts_come_from_the_commit(spark, tmp_path):
 def test_the_writer_refuses_an_scd_style_before_the_source_runs(spark, tmp_path):
     _Batch.batch = None
     data = json.loads(_context(tmp_path, "2026-11-13T10:00:00Z"))
-    data["scd_context"] = {"business_key_column": "id"}
+    data["target_context"] = {"kind": "scd2", "business_key_column": "id", "properties": {}}
     result = LoadOrchestrator(json.dumps(data), spark, adapter=LocalAdapter()).add(_Batch()).add(KeyMergeTransformer()).run()
     assert result.status == "error" and "landing" in result.error_details["error_message"]
 
@@ -155,3 +156,41 @@ def test_a_batch_carrying_the_load_time_column_in_another_case_is_refused(spark,
     """check-adversary 2026-11-13: the stamp would overwrite a column that differs only by case."""
     result = _land(spark, tmp_path, [("a", _T[1], "A", "mine")], schema=_SCHEMA + ", loadts string")
     assert result.status == "error" and "LoadTS" in result.error_details["error_message"]
+
+
+def test_a_source_that_reports_no_watermark_falls_back_to_the_hwm_column(spark, tmp_path):
+    """F250: with no HWMProvider, the watermark is the target's latest `hwm_column_name`.
+
+    A landing table keeps the source's columns, `modified_at` among them, and has no
+    `scdEffectiveFrom`; the fallback read that column, failed without a word and reported None.
+    The load time (`LoadTS`) is not the answer either: fed back as `hwm_value` for
+    `modified_at`, a load time would skip older source rows (F138).
+    """
+    _land(spark, tmp_path, [("a", _T[1], "A"), ("b", _T[3], "B")])
+    result = _land(spark, tmp_path, [("a", _T[2], "A2")], load_timestamp="2026-11-13T11:00:00Z")
+    assert result.status == "success", result.error_details
+    assert result.metrics["hwm_value_before"] == result.metrics["hwm_value_after"] == str(_T[3])
+
+
+def test_the_fallback_watermark_is_formatted_as_a_source_step_reports_it(spark, tmp_path):
+    """F250 review: the fallback renders the value as `StagingTransformer` does, by Spark.
+
+    `F.max(...).cast("string")` in `spark.sql.session.timeZone`, so a session zone other than
+    the driver's and a fractional second give the value a source step would have reported; a
+    Python `str()` of the collected value would shift it by the zones' offset and print the
+    fraction its own way.
+    """
+    from pyspark.sql import functions as F
+
+    previous = spark.conf.get("spark.sql.session.timeZone")
+    spark.conf.set("spark.sql.session.timeZone", "Asia/Kolkata")
+    try:
+        later = datetime(2026, 1, 1, 3, 0, 0, 500000)
+        _land(spark, tmp_path, [("a", _T[1], "A"), ("b", later, "B")])
+        result = _land(spark, tmp_path, [("a", _T[2], "A2")], load_timestamp="2026-11-13T11:00:00Z")
+        expected = _table(spark, tmp_path).agg(F.max("modified_at").cast("string")).collect()[0][0]
+    finally:
+        spark.conf.set("spark.sql.session.timeZone", previous)
+    assert result.status == "success", result.error_details
+    assert expected.endswith(".5")
+    assert result.metrics["hwm_value_after"] == expected

@@ -14,16 +14,16 @@ Output contract per row (unchanged rows dropped):
   - {version_column}  (long)   — 1 for new; tgt+1 for SCD2 changed; 1 for SCD1 changed; tgt for deleted
   - _prev_scdVersion (long) — NULL for new; tgt.version for changed/deleted
   - {row_key_column}  (string) — business_key cast to string (raw, default) or sha2(business_key, 256)
-                       when SCDContext.scd_row_hashing=True; name set by SCDContext.row_key_column.
+                       when TargetContext.scd_row_hashing=True; name set by TargetContext.row_key_column.
                        When row_key_column is business_key_column (F148, case 1), not written:
                        the staged key passes through with its value and type
   - {deleted_flag_column} (string) — deleted_flag_value / not_deleted_flag_value ("Y"/"N" by default)
   - {source_system_column} (string) — from global_ctx or source column
   - _change_type (string) — "new" | "changed" | "deleted"
 
-Column names are configured via ColumnNamingPolicy passed to SCDContext.
+Column names are configured via ColumnNamingPolicy passed to TargetContext.
 
-The delete signal (F127): SCDContext.source_deleted_flag_column when configured, otherwise the
+The delete signal (F127): TargetContext.source_deleted_flag_column when configured, otherwise the
 deleted flag column when the source carries it, otherwise none. A row is deleted only where the
 signal equals source_deleted_flag_value (the resolved deleted_flag_value unless given), compared
 null-safely: NULL or any other value is not deleted.
@@ -56,7 +56,11 @@ from pyspark.sql import functions as F
 from spark_quick_start.orchestration.transformers._constants import (
     CHANGE_TYPE as _CHANGE_TYPE,
 )
-from spark_quick_start.orchestration.transformers._constants import INTERNAL_COLUMNS, Constants
+from spark_quick_start.orchestration.transformers._constants import (
+    INTERNAL_COLUMNS,
+    SCD_KINDS,
+    Constants,
+)
 from spark_quick_start.orchestration.transformers._constants import (
     PREV_VERSION as _PREV_VERSION,
 )
@@ -67,7 +71,7 @@ from spark_quick_start.orchestration.validation import column_name_differences
 if TYPE_CHECKING:
     from pyspark.sql import Column, DataFrame
 
-    from spark_quick_start.orchestration.models import SCDContext
+    from spark_quick_start.orchestration.models import TargetContext
 
 
 def _graceful_hash_expr(
@@ -135,15 +139,15 @@ class SCDChangeDetectorTransformer(ProcessTransformer):
             scdRowKey, scdHash, scdVersion).
         hash_null_token: Sentinel substituted for SQL NULL before hashing.
         hash_separator: Separator for concat_ws in the hash expression. `None`, the default,
-            reads `scd_context.hash_separator` at run time (``"~"`` unless the context gives
+            reads `target_context.properties.hash_separator` at run time (``"~"`` unless the context gives
             one). A value given here that differs from one the context gives raises
             `ValueError` when the step runs: two separators for one table would hash its rows
             two ways. Changing the separator of a table that holds rows re-versions every key
             (F106).
     """
 
-    # F156: refused under a Data Vault style, at composition (LoadOrchestrator) and in _run.
-    scd_style_only = True
+    # F156: the SCD kinds only, refused otherwise at composition (LoadOrchestrator) and in _run.
+    target_kinds = SCD_KINDS
 
     def __init__(
         self,
@@ -167,7 +171,7 @@ class SCDChangeDetectorTransformer(ProcessTransformer):
         """Return columns to hash in the order used by this strategy (alphabetical)."""
         return sorted(c for c in src_columns if c not in excluded)
 
-    def _resolve_separator(self, s: SCDContext) -> str:
+    def _resolve_separator(self, s: TargetContext) -> str:
         """The separator this run hashes with: the constructor's, else the context's (F106).
 
         Resolved per run and passed down, never stored, so one step reused under two contexts
@@ -181,7 +185,7 @@ class SCDChangeDetectorTransformer(ProcessTransformer):
         if s.was_given("hash_separator") and s.hash_separator != self._hash_separator:
             raise ValueError(
                 f"{type(self).__name__}: hash_separator {self._hash_separator!r} was given to the "
-                f"step, but scd_context.hash_separator is {s.hash_separator!r}. One table's rows "
+                f"step, but target_context.properties.hash_separator is {s.hash_separator!r}. One table's rows "
                 "must hash one way: give it in one place, or make them equal."
             )
         return self._hash_separator
@@ -203,13 +207,13 @@ class SCDChangeDetectorTransformer(ProcessTransformer):
         return F.xxhash64(self._hash_string_expr(hash_cols, separator))
 
     def _run(self, state: PipelineState, ctx: LoadContext) -> PipelineState:
-        ctx.scd_ctx.require_scd_style(type(self).__name__)
+        # The style's own view (F249): an SCD step cannot read a Data Vault field.
+        k, s = ctx.target_ctx.core, ctx.target_ctx.scd_config(type(self).__name__)
         from spark_quick_start.logger import OrchestratorLogger
         logger = self._logger or OrchestratorLogger()
 
-        s = ctx.scd_ctx
-        bk = s.business_key_column
-        ss = s.source_system_column
+        bk = k.business_key_column
+        ss = k.source_system_column
 
         # Guard: reject inbound SCD metadata
         scd_meta = {s.version_column, s.hash_column}
@@ -219,9 +223,9 @@ class SCDChangeDetectorTransformer(ProcessTransformer):
                 f"{type(self).__name__}: staged DataFrame already contains SCD metadata "
                 f"columns {sorted(collisions)}. Remove them upstream."
             )
-        if s.scd_type not in ("scd1", "scd2"):
+        if k.kind not in ("scd1", "scd2"):
             raise ValueError(
-                f"{type(self).__name__}: unsupported scd_type '{s.scd_type}'. "
+                f"{type(self).__name__}: unsupported kind '{k.kind}'. "
                 f"Expected 'scd1' or 'scd2'."
             )
 
@@ -255,7 +259,7 @@ class SCDChangeDetectorTransformer(ProcessTransformer):
 
         # Source preparation
         src = state.df
-        if not s.source_system_from_source:
+        if not k.source_system_from_source:
             src = src.withColumn(ss, F.lit(ctx.global_ctx.source_system))
 
         # scdRowKey — raw BK by default; SHA-256 when scd_row_hashing=True. When the row key
@@ -294,14 +298,14 @@ class SCDChangeDetectorTransformer(ProcessTransformer):
 
         # scdHash — over sorted non-excluded columns
         excluded = (
-            {bk, ss, s.correlation_id_column, s.deleted_flag_column, s.row_key_column}
+            {bk, ss, k.correlation_id_column, s.deleted_flag_column, s.row_key_column}
             | scd_meta
             | set(self._exclude_from_hash)
             | set(s.exclude_from_hash)
         )
         excluded = excluded | dropped
         hash_cols = self._ordered_hash_cols(list(src.columns), excluded, ctx)
-        separator = self._resolve_separator(s)
+        separator = self._resolve_separator(ctx.target_ctx)
         if self._debug_hash_string_column:
             src = src.withColumn(self._debug_hash_string_column, self._hash_string_expr(hash_cols, separator))
         src = src.withColumn(s.hash_column, self._hash_column_expr(hash_cols, separator))
@@ -341,7 +345,7 @@ class SCDChangeDetectorTransformer(ProcessTransformer):
                 | (F.col(f"_tgt_{s.deleted_flag_column}") == F.lit(s.deleted_flag_value))
             )
 
-            if s.scd_type == "scd2":
+            if k.kind == "scd2":
                 new_version = (
                     F.when(is_new, F.lit(1).cast("long"))
                     .when(is_changed, (F.col(f"_tgt_{s.version_column}") + 1).cast("long"))
@@ -392,7 +396,7 @@ class SCDChangeDetectorTransformer(ProcessTransformer):
                 )
             )
 
-            if s.load_type == "Full" and src.isEmpty():
+            if k.load_type == "Full" and src.isEmpty():
                 tgt_count = tgt.count()
                 raise ValueError(
                     f"{type(self).__name__}: Full load aborted — source DataFrame has 0 rows "
@@ -400,7 +404,7 @@ class SCDChangeDetectorTransformer(ProcessTransformer):
                     "Fix staging before re-running."
                 )
 
-            if s.load_type == "Full":
+            if k.load_type == "Full":
                 src_keys = src.select(F.col(bk), F.col(ss))
                 # Select only columns present in active (minus the synthetic ones) from tgt
                 # to prevent audit columns (scdEffectiveFrom, scdEffectiveTo, etc.) leaking in.

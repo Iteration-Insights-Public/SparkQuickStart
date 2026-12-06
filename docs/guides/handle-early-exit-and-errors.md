@@ -138,7 +138,7 @@ one of them; its rerun is an ordinary incremental load.
 
 **An SCD load returns `status` `"error"` with `<path> is sealed with spark_quick_start.scd_<name> = '<old>', and this load's value ... is '<new>'`.**
 The target records the flag values, `default_max_timestamp`, hash separator and session time zone
-its rows were written with, and this load's `scd_context` (or, for the separator, the change
+its rows were written with, and this load's `target_context` (or, for the separator, the change
 detector's constructor argument; for `scd_time_zone`, the Spark session's
 `spark.sql.session.timeZone`) gives one differently. The load is refused before anything is written, and
 the table is unchanged (backlog F211). Usually a context was edited by mistake: put the sealed
@@ -169,7 +169,7 @@ directory by hand and run again.
 **`early_exit` is true on a first load, and there is no target table.** Nothing was staged; the
 load stopped before the write that would have created the table. Check the staging.
 
-**`SCDContext requires 'business_key_column'`, or another message naming a context section.** The
+**`target_context requires 'business_key_column'`, or another message naming a context section.** The
 load context is missing a field; see [Write a load context](write-a-load-context.md).
 
 **`JSONDecodeError`.** `load_context_json` is not valid JSON.

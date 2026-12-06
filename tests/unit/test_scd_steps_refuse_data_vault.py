@@ -9,12 +9,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from spark_quick_start.orchestration.context_migration import migrate_scd_context
 from spark_quick_start.orchestration.models import (
     GlobalContext,
     LoggingContext,
     RuntimeContext,
-    SCDContext,
     StagingContext,
+    TargetContext,
 )
 from spark_quick_start.orchestration.transformers import (
     NativeSCDAppendOnlyTransformer,
@@ -38,7 +39,7 @@ def _ctx(style: str) -> LoadContext:
         global_ctx=GlobalContext({"id": "ent_1", "entity_name": "E", "source_system": "S",
                                   "target_table_path": "/t", "staging_table_path": "/s"}),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({"business_key_column": "HashKey", "scd_type": style}),
+        target_ctx=TargetContext(migrate_scd_context({"business_key_column": "HashKey", "scd_type": style})),
         # The template's before_run measures partitions before any step's work; turned off here,
         # so the assertion is about the step's own reads (capture_partitions, spark-delta-cost 4).
         runtime_ctx=RuntimeContext({"correlation_id": "c", "pipeline_name": "p", "application_name": "a",

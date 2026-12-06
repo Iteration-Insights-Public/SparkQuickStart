@@ -41,7 +41,9 @@ def _load_context(root, hwm_context):
         },
         "staging_context": {"stages": [{"nb_name": "NB_Stage_Customer"}]},
         # source_deleted_flag_column names the staged flag until F127 lands.
-        "scd_context": {"business_key_column": "customer_id", "source_deleted_flag_column": "scdDeletedFlag"},
+        "target_context": {'kind': 'scd2',
+                        'business_key_column': 'customer_id',
+                        'properties': {'source_deleted_flag_column': 'scdDeletedFlag'}},
         "runtime_context": {"correlation_id": "hwm-1", "pipeline_name": "customer", "application_name": "crm"},
         "logging_context": {"logging_level": "INFO", "log_file_name": "customer", "log_file_dir": f"{root}/logs"},
         **({"hwm_context": hwm_context} if hwm_context is not None else {}),
@@ -65,6 +67,7 @@ def test_a_first_watermark_run_that_stages_nothing_does_not_report_the_load_time
     adapter = _stage_main(spark, rows)
     before = default_pipeline(_load_context(tmp_path, None), spark, adapter=adapter).run()
     assert before.status == "success" and before.metrics["hwm_value_after"] is not None  # the load time
+    assert before.metrics["hwm_column"] == "scdEffectiveFrom"  # F252: and the result says so
 
     rows["rows"] = []
     after = default_pipeline(_load_context(tmp_path, {"hwm_column_name": "modified_at"}), spark,
@@ -72,6 +75,7 @@ def test_a_first_watermark_run_that_stages_nothing_does_not_report_the_load_time
     assert after.status == "success", after.error_details
     assert after.early_exit
     assert (after.metrics["hwm_value_before"], after.metrics["hwm_value_after"]) == (None, None)
+    assert after.metrics["hwm_column"] == "modified_at"
 
 
 def test_a_staging_load_filters_by_the_previous_runs_watermark(spark, tmp_path):
@@ -92,6 +96,7 @@ def test_a_staging_load_filters_by_the_previous_runs_watermark(spark, tmp_path):
     first = default_pipeline(_load_context(tmp_path, {"hwm_column_name": "modified_at"}), spark, adapter=adapter).run()
     assert first.status == "success", first.error_details
     assert (first.metrics["hwm_value_before"], first.metrics["hwm_value_after"]) == (None, "2026-09-02 11:00:00")
+    assert first.metrics["hwm_column"] == "modified_at"
 
     source["rows"] = [(1, "Ada L.", "2026-09-03 09:00:00"), (2, "Grace", "2026-09-02 11:00:00"),
                       (3, "Alan", "2026-09-03 10:00:00")]

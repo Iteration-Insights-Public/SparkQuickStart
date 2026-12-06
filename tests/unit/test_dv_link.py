@@ -13,12 +13,13 @@ import pytest
 
 from conftest import is_serverless_session
 from spark_quick_start.adapters.platform_adapter import MockPlatformAdapter
+from spark_quick_start.orchestration.context_migration import migrate_scd_context
 from spark_quick_start.orchestration.models import (
     GlobalContext,
     LoggingContext,
     RuntimeContext,
-    SCDContext,
     StagingContext,
+    TargetContext,
 )
 from spark_quick_start.orchestration.transformers import (
     DVHubWriterTransformer,
@@ -41,7 +42,7 @@ def _ctx(style="dv_link") -> LoadContext:
                                   "target_table_path": "/vault/order_product_l", "staging_table_path": "/s",
                                   "load_timestamp": _T0.isoformat()}),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext(scd),
+        target_ctx=TargetContext(migrate_scd_context(scd)),
         runtime_ctx=RuntimeContext({"correlation_id": "run-1", "pipeline_name": "p", "application_name": "a",
                                     "capture_partitions": False, "serverless": is_serverless_session()}),
         logging_ctx=LoggingContext({}),
@@ -106,4 +107,4 @@ def test_a_hub_step_refuses_a_link_load():
 def test_the_link_steps_are_not_hub_steps():
     """Siblings over shared functions (the link design, option b), not subclasses."""
     assert not issubclass(DVLinkWriterTransformer, DVHubWriterTransformer)
-    assert DVLinkTargetTransformer.data_vault_style == DVLinkWriterTransformer.data_vault_style == "dv_link"
+    assert DVLinkTargetTransformer.target_kinds == DVLinkWriterTransformer.target_kinds == frozenset({"dv_link"})

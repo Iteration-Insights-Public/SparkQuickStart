@@ -93,19 +93,22 @@ so a caller that stores it reads the batch again rather than past it (F232).
 ## Services are injected, not constructed
 
 A step's constructor takes only its own options. The Spark session, the adapter, the logger, the
-metrics collector, the step's position (`_stage_index`) and, for steps that have the attribute,
-the context manager are set on it by the runner just before the source runs. So a step can be
+metrics collector and the step's position (`_stage_index`) are set on it just before the source
+runs, by one function, `inject_services` in `transformers/steps.py`, which also reaches every step a
+wrapper may run, at the wrapper's position. So a step can be
 built before any session exists. A step tolerates a missing logger by falling back to a fresh `OrchestratorLogger`.
 
 ## Wrappers
 
 `.add_if()` wraps a step in `ConditionalTransformer`, and `.set_source()` wraps two sources in
-`ConditionalSourceTransformer`. Both route rather than run: the wrapper passes its services on and
-calls the chosen inner step, whose own lifecycle runs once, under its own name, with its own
-metrics and its own halt behaviour. A step whose predicate is false records no stage at all.
-Because the reporting attributes live on the inner step, the orchestrator unwraps both kinds
-before it reads the watermark and write counts; a new wrapper must be added to that unwrapping
-or its inner step's metrics are lost.
+`ConditionalSourceTransformer`. Neither is a transformer: each routes, calling the chosen inner
+step, whose own lifecycle runs once, under its own name, with its own metrics and its own halt
+behaviour. A step whose predicate is false records no stage at all. Each is a `CompositeStep`
+(`transformers/steps.py`): it says which steps it may run (`possible_steps()`) and which one its
+last call ran (`active_step()`), and may hold another wrapper. The orchestrator asks those
+questions through one resolver, at any depth, for the watermark and write counts (from the steps
+that ran), the report reset, the source-kind check and the scratch drop, so a new wrapper that
+implements the protocol needs no change to the orchestrator.
 
 ## Reporting
 
@@ -118,7 +121,7 @@ How the orchestrator chooses among them, and what each measurement costs, is
 
 ## Two target styles
 
-The runner is the same for every load; the load context's `scd_context.scd_type` picks the
+The runner is the same for every load; the load context's `target_context.kind` picks the
 steps. The SCD styles (`scd1`, `scd2`) run `SCDTargetTableTransformer`,
 `SCDChangeDetectorTransformer` and a native SCD writer such as `NativeSCDMergeTransformer`, and keep one current row per key,
 updated in place or versioned. The Data Vault styles run their own steps, composed by
@@ -132,7 +135,7 @@ Row identity differs by style, deliberately: SCD tells entities apart by busines
 system, Data Vault integrates them by business key alone, and neither model is forced on the
 other. The routing column `_change_type` and the `"target"` frame are shared by both, under the
 [data-contract rule](../../.claude/rules/data-contract.md). Why the styles share one
-`scd_context` and one runner is in the
+`target_context` and one runner is in the
 [Data Vault design](decisions/2026-10-01-data-vault-design.md), and the link's in the
 [link design](decisions/2026-10-01-data-vault-link-design.md).
 

@@ -10,8 +10,8 @@ from spark_quick_start.orchestration.models import (
     GlobalContext,
     LoggingContext,
     RuntimeContext,
-    SCDContext,
     StagingContext,
+    TargetContext,
 )
 from spark_quick_start.orchestration.transformers.base import LoadContext
 from spark_quick_start.orchestration.transformers.plan_report import PlanReportTransformer
@@ -63,7 +63,7 @@ def _ctx() -> LoadContext:
         global_ctx=GlobalContext({"id": "ent_1", "entity_name": "E", "source_system": "S",
                                    "target_table_path": "/t", "staging_table_path": "/s"}),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({"business_key_column": "id"}),
+        target_ctx=TargetContext({'kind': 'scd2', 'business_key_column': 'id', 'properties': {}}),
         runtime_ctx=RuntimeContext({"correlation_id": "c", "pipeline_name": "p", "application_name": "a"}),
         logging_ctx=LoggingContext({}),
     )

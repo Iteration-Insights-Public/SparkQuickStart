@@ -105,6 +105,9 @@ before, and no longer the two paths or any custom parameter.
   mutation of the parsed JSON afterwards does not reach it and an assignment to it raises
   `TypeError`. The protection is the top level's: an object nested inside a value is a plain
   `dict`, as it was parsed, and a step must not change it. `to_dict()` returns a deep copy.
+  *Amended 2026-12-04 by F256: every section of the load context is read-only once built, and
+  a `dict` or `list` nested in an `extensions_context` value is read-only too, raising
+  `TypeError` on a change; `to_dict()` is still a mutable deep copy.*
 - `LoadContextManager.parse` refuses `platform_context`, checks `extensions_context` is an
   object, builds both objects, and keeps the placeholder substitution. `GlobalContext.__init__`
   refuses unknown keys, as it already refuses `parallel_execution_enabled`.

@@ -53,7 +53,7 @@ def _context(root, *, with_hwm, eager=False, hwm_value="0"):
     context = {
         "global_context": {"id": "ent_1", "entity_name": "Reads", "source_system": "T",
                            "target_table_path": f"{root}/silver/reads", "staging_table_path": f"{root}/scratch"},
-        "scd_context": {"business_key_column": "id"},
+        "target_context": {'kind': 'scd2', 'business_key_column': 'id', 'properties': {}},
         "runtime_context": {"correlation_id": "reads-1", "pipeline_name": "reads", "application_name": "t"},
         "logging_context": {"logging_level": "INFO", "log_file_name": "reads", "log_file_dir": f"{root}/logs"},
         "dqd_context": {"source_kind": "view", "source_identifier": _VIEW,

@@ -5,21 +5,30 @@ allowing the pipeline source to vary without pre-parsing the context JSON.
 """
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
-from typing import Any, Union
+from typing import Any, ClassVar, Literal, Union
 
-from spark_quick_start.orchestration.transformers.base import LoadContext, SourceTransformer
+from spark_quick_start.orchestration.metrics import StageMetricsCollector
+from spark_quick_start.orchestration.transformers.base import (
+    LoadContext,
+    SourceTransformer,
+)
 from spark_quick_start.orchestration.transformers.state import PipelineState
+from spark_quick_start.orchestration.transformers.steps import CompositeStep, check_target_kinds
 
 Predicate = Union[bool, Callable[[LoadContext], bool]]
 
 
-class ConditionalSourceTransformer(SourceTransformer):
+class ConditionalSourceTransformer:
     """Select between two SourceTransformers based on a predicate.
+
+    Not a transformer itself (F247): it owns no lifecycle and records no stage, so it
+    subclasses nothing; it is a ``CompositeStep`` the orchestrator sees through.
 
     When the predicate evaluates to True, ``source_if_true`` is used.
     When False, ``source_if_false`` is used.  Both branches receive the
-    same spark / adapter / logger injection as a normal SourceTransformer.
+    run's services from ``inject_services``, before the run.
 
     Args:
         predicate: A plain ``bool`` or ``Callable[[LoadContext], bool]``.
@@ -27,10 +36,11 @@ class ConditionalSourceTransformer(SourceTransformer):
         source_if_false: SourceTransformer to run when predicate is False.
         label: Optional name for log messages.
 
-    After ``_produce()`` runs, ``selected_source`` holds whichever of
-    ``source_if_true`` / ``source_if_false`` was actually used — e.g. so
-    ``LoadOrchestrator`` can find a wrapped ``DQDTransformer``'s HWM values,
-    which live on that inner instance, not on this wrapper.
+    A ``CompositeStep`` of kind ``"source"`` (F247): ``possible_steps()`` is
+    ``(source_if_true, source_if_false)``, and ``active_step()`` is the one the last
+    ``produce()`` chose, ``None`` before it or when the predicate raised. Either source may
+    itself be a ``.set_source()`` choice. ``sources`` and ``selected_source`` are their
+    deprecated names.
 
     Example::
 
@@ -41,13 +51,19 @@ class ConditionalSourceTransformer(SourceTransformer):
         )
     """
 
-    _ctx_manager: Any = None
+    kind: ClassVar[Literal["source"]] = "source"
+    # Set by inject_services before a run, for this wrapper's own log lines and position.
+    _spark: Any = None
+    _adapter: Any = None
+    _logger: Any = None
+    _metrics_collector: StageMetricsCollector | None = None
+    _stage_index: int = 0
 
     def __init__(
         self,
         predicate: Predicate,
-        source_if_true: SourceTransformer,
-        source_if_false: SourceTransformer,
+        source_if_true: SourceTransformer | CompositeStep,
+        source_if_false: SourceTransformer | CompositeStep,
         label: str | None = None,
     ) -> None:
         if isinstance(predicate, bool):
@@ -62,12 +78,31 @@ class ConditionalSourceTransformer(SourceTransformer):
         self._source_if_true = source_if_true
         self._source_if_false = source_if_false
         self._label = label
-        self.selected_source: SourceTransformer | None = None
+        self._active: Any = None
 
-    @property
-    def sources(self) -> tuple[SourceTransformer, SourceTransformer]:
+    def possible_steps(self) -> tuple[Any, ...]:
         """Both sources the predicate chooses between, ``(source_if_true, source_if_false)``."""
         return (self._source_if_true, self._source_if_false)
+
+    def active_step(self) -> Any | None:
+        """The source the last ``produce()`` chose; ``None`` before one or if it raised."""
+        return self._active
+
+    @property
+    def sources(self) -> tuple[Any, ...]:
+        """Deprecated name of ``possible_steps()`` (F247); removed in the next minor release."""
+        warnings.warn(
+            "ConditionalSourceTransformer.sources is deprecated (F247) and will be removed; "
+            "call possible_steps().", FutureWarning, stacklevel=2)
+        return self.possible_steps()
+
+    @property
+    def selected_source(self) -> Any | None:
+        """Deprecated name of ``active_step()`` (F247); removed in the next minor release."""
+        warnings.warn(
+            "ConditionalSourceTransformer.selected_source is deprecated (F247) and will be "
+            "removed; call active_step().", FutureWarning, stacklevel=2)
+        return self.active_step()
 
     @property
     def _name(self) -> str:
@@ -75,8 +110,13 @@ class ConditionalSourceTransformer(SourceTransformer):
             f"{type(self._source_if_true).__name__}|{type(self._source_if_false).__name__}"
         )
 
-    def _select_source(self, ctx: LoadContext) -> SourceTransformer:
-        """Evaluate the predicate, wire services into the chosen source, return it."""
+    def _select_source(self, ctx: LoadContext) -> Any:
+        """Evaluate the predicate, record the choice, return it.
+
+        Services are not forwarded here: ``inject_services`` gave them to both sources before
+        the run (F247).
+        """
+        self._active = None
         try:
             should_use_true = self._predicate(ctx)
         except Exception as exc:
@@ -86,14 +126,9 @@ class ConditionalSourceTransformer(SourceTransformer):
             ) from exc
 
         source = self._source_if_true if should_use_true else self._source_if_false
-        self.selected_source = source
-        source._spark = self._spark
-        source._adapter = self._adapter
-        source._logger = self._logger
-        source._metrics_collector = self._metrics_collector
-        source._stage_index = self._stage_index
-        if hasattr(source, "_ctx_manager"):
-            source._ctx_manager = getattr(self, "_ctx_manager", None)
+        # The source not chosen is never checked: it does not run (F259).
+        check_target_kinds(source, ctx)
+        self._active = source
 
         if self._logger:
             self._logger.info(f"[{self._name}] selected {type(source).__name__}")
@@ -102,10 +137,8 @@ class ConditionalSourceTransformer(SourceTransformer):
     def produce(self, ctx: LoadContext) -> PipelineState:
         """Delegate the whole SourceTransformer lifecycle to the selected source.
 
-        This deliberately does not call ``super().produce``. Like
-        ``ConditionalTransformer``, this wrapper is routing rather than a
-        pipeline stage: running our own ``before_run`` -> ``_produce`` ->
-        ``_validate_source_columns`` -> ``after_run`` template would either
+        Like ``ConditionalTransformer``, this wrapper is routing rather than a
+        pipeline stage and has no lifecycle of its own: one would either
         double-record StageMetrics or suppress the selected source's own hooks.
 
         Delegating gives exactly one lifecycle — the selected source's — so an
@@ -113,13 +146,5 @@ class ConditionalSourceTransformer(SourceTransformer):
         metrics, and a missing-SCD-column error names the real transformer
         rather than this wrapper.
         """
-        return self._select_source(ctx).produce(ctx)
-
-    def _produce(self, ctx: LoadContext) -> PipelineState:
-        """Selection + inner ``_produce`` only, without the inner's hooks.
-
-        ``produce()`` above is the normal path; this exists to satisfy
-        ``SourceTransformer``'s abstract method and to keep a direct
-        ``_produce()`` call (as the orchestrator's own tests make) working.
-        """
-        return self._select_source(ctx)._produce(ctx)
+        state: PipelineState = self._select_source(ctx).produce(ctx)
+        return state

@@ -47,8 +47,8 @@ hubs and satellites and now connects them. The steps are the same on every platf
    The order of the business keys is part of the key: the same pair joined the other way round is
    another link key, and nothing can detect it.
 
-2. **Write the link's load context.** `scd_type` is `dv_link`, `business_key_column` is the link
-   hash key, and `link_hub_key_columns` names the hub hash key columns, at least two. Select the
+2. **Write the link's load context.** `kind` is `dv_link`, `business_key_column` is the link
+   hash key, and `properties.link_hub_key_columns` names the hub hash key columns, at least two. Select the
    link hash key and the hub hash keys; the business keys stay in the hubs.
 
    ```json
@@ -60,10 +60,12 @@ hubs and satellites and now connects them. The steps are the same on every platf
        "target_table_path": "/lake/vault/order_product_l",
        "staging_table_path": "/lake/staging/order_lines"
      },
-     "scd_context": {
-       "scd_type": "dv_link",
+     "target_context": {
+       "kind": "dv_link",
        "business_key_column": "LinkHashKey",
-       "link_hub_key_columns": ["OrderHashKey", "ProductHashKey"]
+       "properties": {
+         "link_hub_key_columns": ["OrderHashKey", "ProductHashKey"]
+       }
      },
      "dqd_context": {
        "source_kind": "delta",
@@ -153,17 +155,17 @@ Delta table`.** The table did not exist, so the writer creates it with `write_de
 the path in the load context holds other files: usually a mistyped or copied path. Nothing was
 written; correct the path.
 
-**`scd_context.link_hub_key_columns must name at least two staged columns`.** The key is missing
+**`target_context.properties.link_hub_key_columns must name at least two staged columns`.** The key is missing
 from a `dv_link` load context, or names one column.
 
-**`scd_context.link_hub_key_columns is a dv_link key, but scd_type is …`.** The key was set in a
-hub's or satellite's load context; remove it there.
+**`target_context.properties: 'link_hub_key_columns' is not a setting of kind 'dv_hub'; …`.** The key
+was set in a hub's or satellite's load context; remove it there.
 
 ## See also
 
 - [Orchestrator reference](../reference/orchestrator.md#dv_link_pipeline): what `dv_link_pipeline`
   composes.
 - [Load-context reference](../reference/load-context.md): `link_hub_key_columns` and the other Data
-  Vault keys of `scd_context`.
+  Vault keys of `target_context`.
 - [The Data Vault link design](../architecture/decisions/2026-10-01-data-vault-link-design.md):
   why links carry no referential check, and what is left for later.

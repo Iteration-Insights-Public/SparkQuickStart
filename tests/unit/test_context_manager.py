@@ -6,6 +6,7 @@ No Spark required. All tests are pure Python.
 from __future__ import annotations
 
 import json
+import warnings
 
 import pytest
 
@@ -26,7 +27,7 @@ MINIMAL_CTX = {
                                                                  "nullable": True, "metadata": {}}]},
     },
     "staging_context": {"stages": [{"nb_name": "NB_Stage_Person"}]},
-    "scd_context": {"business_key_column": "id"},
+    "target_context": {'kind': 'scd2', 'business_key_column': 'id', 'properties': {}},
     "runtime_context": {
         "correlation_id": "corr-abc",
         "pipeline_name": "PL_Person",
@@ -141,7 +142,7 @@ class TestLoadContextManagerParse:
         mgr = LoadContextManager(_minimal_json()).parse("", "")
         assert mgr.global_ctx is not None
         assert mgr.staging_ctx is not None
-        assert mgr.scd_ctx is not None
+        assert mgr.target_ctx is not None
         assert mgr.runtime_ctx is not None
         assert mgr.logging_ctx is not None
 
@@ -270,11 +271,11 @@ class TestParseContext:
             parse_context(ctx_str, adapter=None)
 
 
-class TestSCDContextIsValidatedUpFront:
+class TestTargetContextIsValidatedUpFront:
     """F4 — a typo'd scd_type used to cost a full staging run before anyone heard about it.
 
     GlobalContext, StagingContext, RuntimeContext and LoggingContext each own a validate()
-    and validate_all() calls all four. SCDContext owned none: it raised only for a missing
+    and validate_all() calls all four. TargetContext owned none: it raised only for a missing
     business_key_column, in its constructor, while scd_type and load_type were checked
     inside SCDChangeDetectorTransformer._run() — which runs *after* every staging notebook has
     executed and written Delta tables.
@@ -283,20 +284,20 @@ class TestSCDContextIsValidatedUpFront:
     work. This is the one context that did not.
     """
 
-    def _ctx_json(self, **scd_overrides):
-        """MINIMAL_CTX with scd_context overridden — reusing the module's own valid base.
+    def _ctx_json(self, **target_overrides):
+        """MINIMAL_CTX with target_context overridden — reusing the module's own valid base.
 
         Hand-rolling a context here failed on staging validation before SCD validation was
         ever reached, which is itself the point: validate_all() stops at the first failure,
         so a fixture that is invalid for an unrelated reason proves nothing about this one.
         """
-        scd = {**MINIMAL_CTX["scd_context"], **scd_overrides}
-        return _minimal_json(scd_context=scd)
+        target = {**MINIMAL_CTX["target_context"], **target_overrides}
+        return _minimal_json(target_context=target)
 
-    def test_validate_all_rejects_an_unknown_scd_type(self):
-        cm = LoadContextManager(self._ctx_json(scd_type="scd3")).parse("", "")
-        with pytest.raises(ValueError, match="scd_type"):
-            cm.validate_all()
+    def test_parse_rejects_an_unknown_kind(self):
+        """F259: target_context refuses an unknown kind when it is read, before validate_all()."""
+        with pytest.raises(ValueError, match="kind 'scd3' is not one of"):
+            LoadContextManager(self._ctx_json(kind="scd3")).parse("", "")
 
     def test_validate_all_rejects_an_unknown_load_type(self):
         cm = LoadContextManager(self._ctx_json(load_type="Partial")).parse("", "")
@@ -305,14 +306,13 @@ class TestSCDContextIsValidatedUpFront:
 
     def test_a_valid_scd_context_passes(self):
         """The negatives above must not be passing because validate_all always raises."""
-        cm = LoadContextManager(self._ctx_json(scd_type="scd1", load_type="Full")).parse("", "")
+        cm = LoadContextManager(self._ctx_json(kind="scd1", load_type="Full")).parse("", "")
         cm.validate_all()
 
     def test_the_error_names_the_offending_value(self):
         """errors-and-logging: the message names the value, not just the field."""
-        cm = LoadContextManager(self._ctx_json(scd_type="SCD2")).parse("", "")
         with pytest.raises(ValueError, match="SCD2"):
-            cm.validate_all()
+            LoadContextManager(self._ctx_json(kind="SCD2")).parse("", "")
 
 
 def test_a_load_context_with_dqf_context_is_refused_with_the_migration() -> None:
@@ -327,7 +327,7 @@ def test_a_load_context_with_dqf_context_is_refused_with_the_migration() -> None
         "global_context": {"id": "ent_1", "entity_name": "E", "source_system": "S", "target_table_path": "/t",
                            "staging_table_path": "/s"},
         "staging_context": {"stages": [{"nb_name": "NB"}]},
-        "scd_context": {"business_key_column": "id"},
+        "target_context": {'kind': 'scd2', 'business_key_column': 'id', 'properties': {}},
         "runtime_context": {"correlation_id": "c", "pipeline_name": "p", "application_name": "a"},
         "logging_context": {"logging_level": "INFO", "log_file_name": "f", "log_file_dir": "/l"},
         "dqf_context": {"tables": []},
@@ -347,7 +347,7 @@ def _validated(load_timestamp=None, default_max_timestamp=None):
     if load_timestamp is not None:
         ctx["global_context"]["load_timestamp"] = load_timestamp
     if default_max_timestamp is not None:
-        ctx["scd_context"]["default_max_timestamp"] = default_max_timestamp
+        ctx["target_context"]["properties"]["default_max_timestamp"] = default_max_timestamp
     mgr = LoadContextManager(json.dumps(ctx)).parse("", "")
     mgr.validate_all()
     return mgr
@@ -394,3 +394,30 @@ class TestStagingPhaseContext:
     def test_global_context_no_longer_carries_the_paths(self):
         assert self._phase()["global_context"] == {
             "source_system": "SRC", "staging_table_path": "/tmp/stage__NB_Stage_Person"}
+
+
+# ============================================================================
+# scd_context is refused, naming the way on (F259)
+# ============================================================================
+
+
+@pytest.mark.parametrize("scd", [{"business_key_column": "id", "scd_type": "scd1", "version_column": "v"},
+                                 "not an object", None])
+def test_a_load_context_with_scd_context_is_refused_naming_the_migration(scd):
+    context = {k: v for k, v in MINIMAL_CTX.items() if k != "target_context"}
+    context["scd_context"] = scd
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(ValueError, match="scd_context was replaced by target_context.*migrate_load_context") as caught:
+            LoadContextManager(json.dumps(context)).parse("", "")
+    if isinstance(scd, dict):
+        assert '{"kind": "scd1", "business_key_column": "id", "properties": {"version_column": "v"}}' in str(caught.value)
+
+
+def test_a_migrated_load_context_parses():
+    from spark_quick_start.orchestration import migrate_load_context
+
+    old = {k: v for k, v in MINIMAL_CTX.items() if k != "target_context"}
+    old["scd_context"] = {"business_key_column": "id", "load_type": "Full"}
+    manager = LoadContextManager(json.dumps(migrate_load_context(old))).parse("", "")
+    assert (manager.target_ctx.kind, manager.target_ctx.load_type) == ("scd2", "Full")

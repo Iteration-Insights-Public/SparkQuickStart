@@ -29,7 +29,7 @@ def _context_json() -> str:
             "staging_table_schema": {"type": "struct", "fields": []},
         },
         "staging_context": {"stages": [{"nb_name": "NB"}]},
-        "scd_context": {"business_key_column": "id", "scd_type": "scd2"},
+        "target_context": {'kind': 'scd2', 'business_key_column': 'id', 'properties': {}},
         "runtime_context": {"correlation_id": "c", "pipeline_name": "p", "application_name": "a"},
         "logging_context": {"logging_level": "INFO", "log_file_name": "x", "log_file_dir": "/tmp/logs"},
     })

@@ -788,14 +788,15 @@ def test_the_context_schema_is_read_from_the_code() -> None:
     read are found, and a key the library only tests for in order to refuse it is not. An empty
     recording would pass every JSON example."""
     schema = _examples.context_schema()
-    sections = {"global_context", "staging_context", "scd_context", "runtime_context", "logging_context",
+    sections = {"global_context", "staging_context", "target_context", "runtime_context", "logging_context",
                 "hwm_context", "dqd_context"}
     # `extensions_context` and `source_context` are read whole and hold the user's keys (beside
     # `source_context.kind`), so they have none recorded of their own.
     assert schema[""] == sections | {"extensions_context", "source_context"}, f"the recorded sections are not the load context's: {schema['']}"
     empty = [path for path in [*sections, "staging_context.stages[]"] if not schema.get(path)]
     assert not empty, f"the recording found no fields for {empty}"
-    samples = {"runtime_context": "serverless", "scd_context": "business_key_column",
+    samples = {"runtime_context": "serverless", "target_context": "business_key_column",
+               "target_context.properties": "version_column",
                "global_context": "entity_name", "logging_context": "log_file_name",
                "staging_context.stages[]": "nb_name"}
     missing = {path: key for path, key in samples.items() if key not in schema[path]}
@@ -857,6 +858,12 @@ def test_every_example_check_can_fail() -> None:
         "properties holding the library's names": {"kind": "k", "properties": {"kind": 1, "properties": {"a": [1]}}},
     }
     wrong |= {label: got for label, body in sources.items() if (got := js({**good, "source_context": body}))}
+    targets = {  # F259: the kind's own keys under properties
+        "a target_context with no properties": {"kind": "scd2", "business_key_column": "k"},
+        "a target_context with the kind's keys": {"kind": "dv_link", "business_key_column": "k",
+                                                  "properties": {"link_hub_key_columns": ["A", "B"]}},
+    }
+    wrong |= {label: got for label, body in targets.items() if (got := js({**good, "target_context": body}))}
     json_mutations = {
         "an unknown section": js({**good, "nonsense_context": {}}),
         "an unknown field": js({**good, "runtime_context": {"serverles": True}}),
@@ -866,6 +873,13 @@ def test_every_example_check_can_fail() -> None:
         "stages that are not a list": js({**good, "staging_context": {"stages": {}}}),
         "a JSON block that does not parse": js(None, raw='{"global_context": {},}'),
         "a step's key beside kind": js({**good, "source_context": {"kind": "k", "vault": "v"}}),
+        "a kind's key at the top of target_context": js({**good, "target_context": {"kind": "scd2", "version_column": "v"}}),
+        "another kind's key under properties": js({**good, "target_context": {"kind": "dv_hub",
+                                                                               "properties": {"version_column": "v"}}}),
+        "target_context properties that are not an object": js({**good, "target_context": {"kind": "scd2", "properties": []}}),
+        "an unknown kind": js({**good, "target_context": {"kind": "scd3", "properties": {}}}),
+        "an unknown kind and no properties": js({**good, "target_context": {"kind": "scd3"}}),
+        "no kind": js({**good, "target_context": {"business_key_column": "k"}}),
         "properties that are not an object": js({**good, "source_context": {"kind": "k", "properties": []}}),
     }
     wrong |= {label: got for label, got in json_mutations.items() if len(got) != 1}
@@ -1005,7 +1019,8 @@ _LOAD_CONTEXT_CONTAINERS = {
     "GlobalContext": "global_context",
     "StagingContext": "staging_context",
     "StagingContext.stages": "staging_context.stages[]",
-    "SCDContext": "scd_context",
+    "TargetContext": "target_context",
+    "TargetContext.properties": "target_context.properties",
     "RuntimeContext": "runtime_context",
     "LoggingContext": "logging_context",
     "HWMContext": "hwm_context",

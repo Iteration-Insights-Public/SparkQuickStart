@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from pyspark.sql import SparkSession
 
     from spark_quick_start.adapters.platform_adapter import PlatformAdapter
-    from spark_quick_start.orchestration.models import SCDContext
+    from spark_quick_start.orchestration.target_styles import ScdConfig
 
 __all__ = ["ScdSettings", "check_scd_seal", "scd_settings", "seal_after_write", "write_scd_seal"]
 
@@ -87,7 +87,7 @@ class ScdSettings:
         return {f"{_PREFIX}{k}": v for k, v in vars(self).items()}
 
 
-def scd_settings(scd: SCDContext, hash_separator: str | None = None, *, spark: SparkSession) -> ScdSettings:
+def scd_settings(scd: ScdConfig, hash_separator: str | None = None, *, spark: SparkSession) -> ScdSettings:
     """The settings this load writes with: the context's, the separator the hash used, and the
     session's time zone.
 
@@ -96,7 +96,7 @@ def scd_settings(scd: SCDContext, hash_separator: str | None = None, *, spark: S
     Args:
         spark: The session; its `spark.sql.session.timeZone` (`"UTC"` when unset, as the Data
             Vault seal does) is sealed whether or not the table has a timestamp column.
-        scd: The load's SCD context.
+        scd: The load's SCD settings, `TargetContext.scd_config` (F249).
         hash_separator: The separator the change detector resolved (`PipelineState.hash_separator`);
             `None`, when no detector stated one, reads the context's.
     """
@@ -252,7 +252,7 @@ def _refuse_difference(identifier: str, wanted: dict[str, str], sealed: dict[str
                            "the next load.")
             else:
                 outcome = "Nothing was written."
-            source = (" (scd_context.hash_separator, or the hash_separator argument of "
+            source = (" (target_context.properties.hash_separator, or the hash_separator argument of "
                       "SCDChangeDetectorTransformer)" if prop.endswith("hash_separator") else
                       " (the Spark session time zone, spark.sql.session.timeZone)"
                       if prop.endswith("time_zone") else "")
@@ -262,7 +262,7 @@ def _refuse_difference(identifier: str, wanted: dict[str, str], sealed: dict[str
                           "column (no UPDATE applies), then ALTER TABLE ... SET TBLPROPERTIES "
                           f"('{prop}' = '<new value>') (or UNSET it), as docs/reference/load-context.md describes.")
             else:
-                remedy = ("Align the load's scd_context with the seal; to change it on purpose, rewrite "
+                remedy = ("Align the load's target_context with the seal; to change it on purpose, rewrite "
                           "the rows (UPDATE) to the new value, then ALTER TABLE ... SET TBLPROPERTIES "
                           f"('{prop}' = '<new value>') (or UNSET it), as docs/reference/load-context.md describes.")
             raise (_SealedByAnotherLoad if written else ValueError)(

@@ -97,7 +97,7 @@ Every field and setter is on the [pipeline-state reference](../reference/pipelin
 
 ### `LoadContext` — read-only configuration
 
-`LoadContext` is a frozen dataclass bundling every parsed context section (`global_ctx`, `staging_ctx`, `scd_ctx`, `runtime_ctx`, `logging_ctx`, and `hwm_ctx`, `dqd_ctx`, `extensions_ctx`, `platform_ctx`). `LoadOrchestrator` builds it once, after `LoadContextManager` parses and validates the load-context JSON, and passes it unchanged to every transformer. Transformers read configuration from it; they never write to it.
+`LoadContext` is a frozen dataclass bundling every parsed context section (`global_ctx`, `staging_ctx`, `target_ctx`, `runtime_ctx`, `logging_ctx`, and `hwm_ctx`, `dqd_ctx`, `extensions_ctx`, `platform_ctx`). `LoadOrchestrator` builds it once, after `LoadContextManager` parses and validates the load-context JSON, and passes it unchanged to every transformer. Transformers read configuration from it; they never write to it.
 
 ### The two transformer kinds
 
@@ -178,16 +178,16 @@ result = (
 
 ## SCD Context Reference
 
-Every `scd_context` field, with its type, default and meaning, is in the [load-context reference](../reference/load-context.md#scdcontext).
+Every `target_context` field, with its type, default and meaning, is in the [load-context reference](../reference/load-context.md#targetcontext).
 
 ### Column naming policy
 
-All column name defaults come from `ColumnNamingPolicy.default()`. A load run through `LoadOrchestrator` or the pipeline factories cannot take a policy of your own: there, set each name with its own `scd_context` key (see the [`SCDContext` reference](../reference/load-context.md#scdcontext)). A policy applies only to code that builds `SCDContext` itself:
+All column name defaults come from `ColumnNamingPolicy.default()`. A load run through `LoadOrchestrator` or the pipeline factories cannot take a policy of your own: there, set each name with its own `target_context.properties` key (see the [`TargetContext` reference](../reference/load-context.md#targetcontext)). A policy applies only to code that builds `TargetContext` itself:
 
 ```python
 from dataclasses import replace
 
-from spark_quick_start.orchestration import ColumnNamingPolicy, SCDContext
+from spark_quick_start.orchestration import ColumnNamingPolicy, TargetContext
 
 policy = replace(
     ColumnNamingPolicy.default(),
@@ -199,7 +199,7 @@ policy = replace(
     effective_from_column="valid_from",
     effective_to_column="valid_to",
 )
-ctx = SCDContext({"business_key_column": "id"}, policy=policy)
+ctx = TargetContext({"kind": "scd2", "business_key_column": "id"}, policy=policy)
 ```
 
 ---
@@ -217,7 +217,7 @@ Every shipped transformer, its constructor parameters and what it raises are on 
 SCDChangeDetectorTransformer(
     exclude_from_hash=["audit_ts", "load_date"],  # extra columns to exclude from hash
     hash_null_token="<NULL>",                      # sentinel for NULL before hashing
-    hash_separator="~",                            # separator in concat_ws; None reads scd_context.hash_separator
+    hash_separator="~",                            # separator in concat_ws; None reads target_context.properties.hash_separator
 )
 ```
 

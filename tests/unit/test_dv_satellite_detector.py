@@ -15,12 +15,13 @@ import pytest
 
 from conftest import is_serverless_session
 from spark_quick_start.adapters.platform_adapter import MockPlatformAdapter
+from spark_quick_start.orchestration.context_migration import migrate_scd_context
 from spark_quick_start.orchestration.models import (
     GlobalContext,
     LoggingContext,
     RuntimeContext,
-    SCDContext,
     StagingContext,
+    TargetContext,
 )
 from spark_quick_start.orchestration.transformers import DVSatelliteChangeDetectorTransformer
 from spark_quick_start.orchestration.transformers._constants import CHANGE_TYPE
@@ -44,8 +45,8 @@ def _ctx(style="dv_satellite", load_type="Incremental", **scd) -> LoadContext:
         global_ctx=GlobalContext({"id": "ent_1", "entity_name": "Customer", "source_system": "CRM",
                                   "target_table_path": "/vault/customer_crm_s", "staging_table_path": "/s"}),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({"business_key_column": "HashKey", "scd_type": style, "load_type": load_type,
-                            "source_deleted_flag_column": "Op", **scd}),
+        target_ctx=TargetContext(migrate_scd_context({"business_key_column": "HashKey", "scd_type": style, "load_type": load_type,
+                            "source_deleted_flag_column": "Op", **scd})),
         runtime_ctx=RuntimeContext({"correlation_id": "run-2", "pipeline_name": "p", "application_name": "a",
                                     "capture_partitions": False, "serverless": is_serverless_session()}),
         logging_ctx=LoggingContext({}),

@@ -41,7 +41,7 @@ def _load_context(root, **extra):
                 {"name": n, "type": t, "nullable": True, "metadata": {}} for n, t in fields]},
         },
         "staging_context": {"stages": [{"nb_name": "NB_Stage_Customer"}]},
-        "scd_context": {"business_key_column": "customer_id"},
+        "target_context": {'kind': 'scd2', 'business_key_column': 'customer_id', 'properties': {}},
         "runtime_context": {"correlation_id": "ext-1", "pipeline_name": "customer", "application_name": "crm"},
         "logging_context": {"logging_level": "INFO", "log_file_name": "customer", "log_file_dir": f"{root}/logs"},
         **extra,

@@ -11,7 +11,7 @@ from spark_quick_start.orchestration.context_manager import LoadContextManager
 _BASE = {
     "global_context": {"id": "ent_1", "entity_name": "Customer", "source_system": "BC_Contoso",
                        "target_table_path": "/tmp/raw_customer", "staging_table_path": "/tmp/stage"},
-    "scd_context": {"business_key_column": "id"},
+    "target_context": {'kind': 'scd2', 'business_key_column': 'id', 'properties': {}},
     "runtime_context": {"correlation_id": "c", "pipeline_name": "p", "application_name": "a"},
     "logging_context": {"logging_level": "INFO", "log_file_name": "l", "log_file_dir": "/tmp/logs"},
 }
@@ -102,6 +102,6 @@ def test_staging_refuses_a_context_with_no_stages():
     from spark_quick_start.orchestration.transformers import StagingTransformer
 
     step = StagingTransformer()
-    step._ctx_manager = _manager(source_context=_SOURCE)
+    # The manager holds the sections a LoadContext does; the step reads them from its argument (F254).
     with pytest.raises(ValueError, match="no staging phases"):
-        step._produce(None)  # type: ignore[arg-type]
+        step._produce(_manager(source_context=_SOURCE))  # type: ignore[arg-type]

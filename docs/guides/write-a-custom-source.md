@@ -19,7 +19,7 @@ a connector. The steps are the same on every platform.
 1. **Describe the load.** The source's own settings go in `source_context`: `kind` names your
    source, and your own keys go under `properties`, which the library never reads. Keep them
    there rather than beside `kind`: the top level is the library's, and a later release may add a
-   key of its own under the same name. `scd_context.scd_type`
+   key of its own under the same name. `target_context.kind`
    `landing` makes the target a landing table keyed on `business_key_column`.
    `hwm_context.hwm_column_name` is the column that orders a key's rows, and the watermark
    handed from run to run. Name one table per source system and entity in `target_table_path`.
@@ -42,7 +42,7 @@ a connector. The steps are the same on every platform.
          "entity": "customers"
        }
      },
-     "scd_context": {"scd_type": "landing", "business_key_column": "systemId"},
+     "target_context": {"kind": "landing", "business_key_column": "systemId", "properties": {}},
      "hwm_context": {"hwm_column_name": "lastModifiedDateTime", "hwm_value": "2026-11-01T00:00:00Z"},
      "runtime_context": {"correlation_id": "run-1", "pipeline_name": "land_customer", "application_name": "raw"},
      "logging_context": {"logging_level": "INFO", "log_file_name": "land_customer", "log_file_dir": "/lake/logs"}
@@ -133,8 +133,8 @@ source_context.kind is ...`.** The step and the load context name different sour
 **`the load context names no source`.** The load context has no `source_context`, stages or
 `dqd_context`; add the `source_context`.
 
-**`KeyMergeTransformer: scd_context.scd_type is 'scd2'; this step is for 'landing' loads
-only`.** Set `scd_context.scd_type` to `landing`.
+**`KeyMergeTransformer: target_context.kind is 'scd2'; this step is for 'landing' loads
+only`.** Set `target_context.kind` to `landing`.
 
 **`the landing batch's ordering column 'lastModifiedDateTime' is string`.** The API returned
 text; cast it with `F.to_timestamp` in the source step, as in step 2.
@@ -148,7 +148,7 @@ not override `get_secret`; override it, or use a shipped adapter.
 
 ## See also
 
-- [Load context](../reference/load-context.md): `source_context`, `scd_type` `landing` and
+- [Load context](../reference/load-context.md): `source_context`, `kind` `landing` and
   `load_ts_column`
 - [Transformers](../reference/transformers.md): `KeyMergeTransformer` and `SourceTransformer`
 - [Platform adapters](../reference/platform-adapters.md): `get_secret`

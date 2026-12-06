@@ -10,6 +10,7 @@ import pytest
 from spark_quick_start.adapters import MockPlatformAdapter
 from spark_quick_start.orchestration import KeyMergeTransformer, PipelineState, load_pipeline
 from spark_quick_start.orchestration.context_manager import LoadContextManager
+from spark_quick_start.orchestration.context_migration import migrate_scd_context
 from spark_quick_start.orchestration.transformers import LoadContext, key_merge
 
 _T = datetime(2026, 1, 1, 10)
@@ -20,14 +21,14 @@ def _ctx(scd_type: str = "landing", hwm: bool = True) -> LoadContext:
         "global_context": {"id": "e", "entity_name": "Customer", "source_system": "BC",
                            "target_table_path": "/lake/raw/t", "staging_table_path": "/unused",
                            "load_timestamp": "2026-11-13T10:00:00Z"},
-        "scd_context": {"business_key_column": "id", **({"scd_type": scd_type} if scd_type else {})},
+        "target_context": migrate_scd_context({"business_key_column": "id", **({"scd_type": scd_type} if scd_type else {})}),
         "runtime_context": {"correlation_id": "c", "pipeline_name": "p", "application_name": "a"},
         "logging_context": {"logging_level": "INFO", "log_file_name": "l", "log_file_dir": "/tmp/logs"},
         "source_context": {"kind": "test"},
         **({"hwm_context": {"hwm_column_name": "modified_at"}} if hwm else {}),
     }
     m = LoadContextManager(json.dumps(data)).parse("", "")
-    return LoadContext(global_ctx=m.global_ctx, staging_ctx=m.staging_ctx, scd_ctx=m.scd_ctx,
+    return LoadContext(global_ctx=m.global_ctx, staging_ctx=m.staging_ctx, target_ctx=m.target_ctx,
                        runtime_ctx=m.runtime_ctx, logging_ctx=m.logging_ctx, hwm_ctx=m.hwm_ctx,
                        source_ctx=m.source_ctx)
 

@@ -67,9 +67,12 @@ submodule imports, sets `__version__` from the installed metadata (`0.0.0+unknow
 | `orchestration/context_manager.py` | `LoadContextManager`: parses and validates the load-context JSON. |
 | `orchestration/models.py` | The context classes, `ExecutionResult`, `ExecutionMetrics`, `ErrorDetails` and `Constants`. |
 | `orchestration/column_policy.py` | `ColumnNamingPolicy`: the SCD meta column names. |
+| `orchestration/target_styles.py` | `TargetCore` and one config per target style (`ScdConfig`, `DataVaultConfig`, `LandingConfig`): typed views of `TargetContext` (F249). |
 | `orchestration/metrics.py` | `StageMetrics` and `StageMetricsCollector`. |
 | `orchestration/load_pipeline.py` | Staging-table validation and merge, staged and target reads, the SCD `MERGE`, the append writes and the Data Vault insert-only write, commit statistics and the watermark read. |
 | `orchestration/delta_utils.py` | Staging writes and deletes, and the Delta retry wrapper. |
+| `orchestration/context_migration.py` | `migrate_load_context` and `migrate_scd_context`: rewrite a load context written for `scd_context` into `target_context` (F259). |
+| `orchestration/staging_phase.py` | `StagingPhaseContext` and `staging_phase`: one staging notebook's context, built from the load-entity JSON or the orchestrator's payload. |
 | `orchestration/staging_pipeline.py` | Runs the staging phases and builds a staging notebook's `main` function. |
 | `orchestration/notebook_executor.py` | `NotebookExecutor`: runs notebooks through the adapter and parses their results. |
 | `orchestration/validation.py` | Schema comparison, the one home for it. |
@@ -81,6 +84,7 @@ submodule imports, sets `__version__` from the installed metadata (`0.0.0+unknow
 | `orchestration/transformers/` | The transformer package and its exports. |
 | `orchestration/transformers/base.py` | `SourceTransformer`, `ProcessTransformer`, `AlwaysRunTransformer` and `LoadContext`. |
 | `orchestration/transformers/state.py` | `PipelineState`, the state passed between steps. |
+| `orchestration/transformers/steps.py` | `CompositeStep`, the protocol a wrapper implements, and the one resolver and service injector that see through wrappers (F247). |
 | `orchestration/transformers/protocols.py` | `HWMProvider`, `SCDMetricsProvider`, `SourceMetricsProvider` and `ScratchTableProvider`. |
 | `orchestration/transformers/_constants.py` | The names steps share, routing columns and the target frame key, and `Constants`, the transformers' copy of the one in `models.py`. |
 | `orchestration/transformers/_pipeline.py` | Re-exports the Delta and SCD functions steps may call. |

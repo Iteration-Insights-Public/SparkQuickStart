@@ -90,3 +90,9 @@ class Constants:
 
     # Technical columns injected by the orchestration layer (excluded from schema comparison)
     EXCLUDE_COLUMNS: tuple[str, ...] = ("NotebookName",)
+
+
+# F259: the target kinds the SCD steps write for, their `target_kinds`. `models` checks the load's
+# kind against a step's set; it keeps no copy of this one (`_SCD_KINDS` there is the same set,
+# named once per layer as `Constants` is, CLAUDE.md §8).
+SCD_KINDS: frozenset[str] = frozenset({"scd1", "scd2"})

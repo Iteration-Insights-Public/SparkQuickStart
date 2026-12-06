@@ -68,7 +68,7 @@ labelled.
    row, and lists it in the schema: a `"Y"` row whose key is in the target is closed out as
    deleted, a `"Y"` row whose key is not in the target, or whose current row is already deleted, is
    skipped, and NULL or any other value means not deleted. To read the
-   signal from another column, name it in `scd_context.source_deleted_flag_column`.
+   signal from another column, name it in `target_context.properties.source_deleted_flag_column`.
 
    ```json
    {
@@ -87,7 +87,7 @@ labelled.
        }
      },
      "staging_context": {"stages": [{"nb_name": "NB_Stage_Customer"}]},
-     "scd_context": {"business_key_column": "customer_id"},
+     "target_context": {"kind": "scd2", "business_key_column": "customer_id", "properties": {}},
      "runtime_context": {"correlation_id": "first-load-1", "pipeline_name": "customer", "application_name": "crm"},
      "logging_context": {"logging_level": "INFO", "log_file_name": "customer_load", "log_file_dir": "/lake/logs"}
    }

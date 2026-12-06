@@ -6,6 +6,7 @@ PipelineState.frames["target"] for use by SCDChangeDetectorTransformer.
 """
 from __future__ import annotations
 
+from spark_quick_start.orchestration.transformers._constants import SCD_KINDS
 from spark_quick_start.orchestration.transformers._pipeline import load_target_dataframe
 from spark_quick_start.orchestration.transformers.base import LoadContext, ProcessTransformer
 from spark_quick_start.orchestration.transformers.state import PipelineState
@@ -29,27 +30,27 @@ class SCDTargetTableTransformer(ProcessTransformer):
         # state.target_exists is True; state.df is unchanged (the staged DataFrame)
     """
 
-    # F156: refused under a Data Vault style, at composition (LoadOrchestrator) and in _run.
-    scd_style_only = True
+    # F156: the SCD kinds only, refused otherwise at composition (LoadOrchestrator) and in _run.
+    target_kinds = SCD_KINDS
 
     def _run(self, state: PipelineState, ctx: LoadContext) -> PipelineState:
         """Load the target table and return updated state with frames["target"] set.
 
         Args:
             state: Current pipeline state carrying the staged DataFrame as ``state.df``.
-            ctx: Load context supplying ``scd_ctx`` and ``global_ctx.target_table_path``.
+            ctx: Load context supplying ``target_ctx`` and ``global_ctx.target_table_path``.
 
         Returns:
             A new :class:`PipelineState` with ``frames["target"]`` set to the Silver
             DataFrame and ``target_exists`` True, or, when the table does not exist,
             no ``"target"`` key and ``target_exists`` False; ``df`` left unchanged.
         """
-        ctx.scd_ctx.require_scd_style(type(self).__name__)
+        ctx.target_ctx.require_kind(type(self).__name__, SCD_KINDS)
         from spark_quick_start.logger import OrchestratorLogger
 
         logger = self._logger or OrchestratorLogger()
         _, target_df = load_target_dataframe(
-            self._spark, ctx.scd_ctx,
+            self._spark, ctx.target_ctx,
             ctx.global_ctx.target_table_path, self._adapter, logger,
         )
         # target_df is None on first load (table not yet created): with_target(None)
@@ -76,20 +77,20 @@ class SCDIncrementalTargetTableTransformer(ProcessTransformer):
             spark.sql.autoBroadcastJoinThreshold / AQE decides the strategy.
     """
 
-    # F156: refused under a Data Vault style, at composition (LoadOrchestrator) and in _run.
-    scd_style_only = True
+    # F156: the SCD kinds only, refused otherwise at composition (LoadOrchestrator) and in _run.
+    target_kinds = SCD_KINDS
 
     def __init__(self, *, broadcast: bool = True) -> None:
         self._broadcast = broadcast
 
     def _run(self, state: PipelineState, ctx: LoadContext) -> PipelineState:
-        ctx.scd_ctx.require_scd_style(type(self).__name__)
+        ctx.target_ctx.require_kind(type(self).__name__, SCD_KINDS)
         from pyspark.sql import functions as F
 
         from spark_quick_start.logger import OrchestratorLogger
 
         logger = self._logger or OrchestratorLogger()
-        s = ctx.scd_ctx
+        s = ctx.target_ctx
 
         if s.load_type == "Full":
             raise ValueError(

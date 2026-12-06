@@ -17,8 +17,9 @@ from spark_quick_start.orchestration.transformers import DQDTransformer
 _LINK = json.dumps({
     "global_context": {"id": "ent_1", "entity_name": "OrderProduct", "source_system": "CRM",
                        "target_table_path": "/vault/order_product_l", "staging_table_path": "/s"},
-    "scd_context": {"scd_type": "dv_link", "business_key_column": "LinkHashKey",
-                    "link_hub_key_columns": ["OrderHashKey", "ProductHashKey"]},
+    "target_context": {'kind': 'dv_link',
+                    'business_key_column': 'LinkHashKey',
+                    'properties': {'link_hub_key_columns': ['OrderHashKey', 'ProductHashKey']}},
     "runtime_context": {"correlation_id": "c", "pipeline_name": "p", "application_name": "a"},
     "logging_context": {"logging_level": "INFO", "log_file_name": "l", "log_file_dir": "/tmp/logs"},
     "dqd_context": {"source_kind": "delta", "source_identifier": "/bronze/order_lines",

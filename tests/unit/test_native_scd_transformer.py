@@ -8,6 +8,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from spark_quick_start.orchestration.context_migration import migrate_scd_context
+
 # Delta stub — load_pipeline.py imports DeltaTable at module level
 if "delta" not in sys.modules:
     _d = types.ModuleType("delta")
@@ -30,8 +32,8 @@ from spark_quick_start.orchestration.models import (
     GlobalContext,
     LoggingContext,
     RuntimeContext,
-    SCDContext,
     StagingContext,
+    TargetContext,
 )
 from spark_quick_start.orchestration.transformers.base import LoadContext, ProcessTransformer
 from spark_quick_start.orchestration.transformers.native_scd import (
@@ -50,7 +52,7 @@ def _ctx(scd_type="scd2", load_type="Incremental", load_timestamp=None):
             **({"load_timestamp": load_timestamp} if load_timestamp else {}),
         }),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({"business_key_column": "id", "scd_type": scd_type, "load_type": load_type}),
+        target_ctx=TargetContext(migrate_scd_context({"business_key_column": "id", "scd_type": scd_type, "load_type": load_type})),
         runtime_ctx=RuntimeContext({"correlation_id": "corr-1", "pipeline_name": "p", "application_name": "a"}),
         logging_ctx=LoggingContext({}),
     )
@@ -131,7 +133,7 @@ def _run_merge(spark, state, ctx):
     """Helper: run NativeSCDMergeTransformer with mocked helpers, capture staged view."""
     captured = {}
 
-    def fake_merge(spark_s, scd_ctx, target_table, view_name, adapter, logger, *, target_exists=None):
+    def fake_merge(spark_s, target_ctx, target_table, view_name, adapter, logger, *, target_exists=None):
         captured["df"] = spark_s.table(view_name)
         return 0
 
@@ -420,7 +422,7 @@ def test_append_only_populates_metrics_collector(spark):
 
 
 def test_hwm_lookup_uses_configured_effective_from_column_not_hardcoded(spark):
-    """get_high_watermark() must be called with the SCDContext's actual
+    """get_high_watermark() must be called with the TargetContext's actual
     effective_from_column — not silently default to the literal 'scdEffectiveFrom'
     when a ColumnNamingPolicy renames it."""
     ctx = LoadContext(
@@ -430,10 +432,10 @@ def test_hwm_lookup_uses_configured_effective_from_column_not_hardcoded(spark):
             "target_table_path": "/tmp/t", "staging_table_path": "/tmp/s",
         }),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({
-            "business_key_column": "id", "scd_type": "scd2", "load_type": "Incremental",
-            "effective_from_column": "ValidFrom",
-        }),
+        target_ctx=TargetContext({'kind': 'scd2',
+                            'business_key_column': 'id',
+                            'load_type': 'Incremental',
+                            'properties': {'effective_from_column': 'ValidFrom'}}),
         runtime_ctx=RuntimeContext({"correlation_id": "corr-1", "pipeline_name": "p", "application_name": "a"}),
         logging_ctx=LoggingContext({}),
     )
@@ -640,7 +642,7 @@ def test_scd1_merge_soft_deletes_a_matched_deleted_row_without_touching_business
     builder.whenNotMatchedInsertAll.return_value = builder
     adapter.resolve_delta_table = MagicMock(return_value=merge)
 
-    execute_scd_merge(spark_m, _ctx(scd_type="scd1").scd_ctx, "/tmp/t", "v", adapter, MagicMock())
+    execute_scd_merge(spark_m, _ctx(scd_type="scd1").target_ctx, "/tmp/t", "v", adapter, MagicMock())
 
     clauses = [c.kwargs for c in builder.whenMatchedUpdate.call_args_list]
     assert len(clauses) == 2
@@ -677,7 +679,7 @@ def test_merge_passes_the_target_steps_answer_to_the_merge(spark, present):
     """F209: the merge creates or merges on the target step's answer, not on a second check."""
     seen = {}
 
-    def fake_merge(spark_s, scd_ctx, target_table, view_name, adapter, logger, *, target_exists=None):
+    def fake_merge(spark_s, target_ctx, target_table, view_name, adapter, logger, *, target_exists=None):
         seen["target_exists"] = target_exists
         return 0
 

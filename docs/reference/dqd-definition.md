@@ -72,7 +72,7 @@ A predicate is an object with an `operator`.
 | a table's `kind`, `identifier` and `columns` | `source_kind`, `source_identifier` and `source_columns`; one table only, so no `alias` and no `alias.` prefix on a column |
 | `Sequence` | the entry's place in its list |
 | a table's `hwmColumnName` and `hwmCurrentValue` | the load context's `hwm_context`: `hwm_column_name` and `hwm_value` |
-| `excludeColumnsFromCDC` | nothing: DQF did not read it either; `scd_context.exclude_from_hash` keeps a column out of the hash |
+| `excludeColumnsFromCDC` | nothing: DQF did not read it either; `target_context.properties.exclude_from_hash` keeps a column out of the hash |
 
 DQF checked its result against `global_context.staging_table_schema` and put its columns in that
 order; a DQD does neither, and its columns come in the selection's order.

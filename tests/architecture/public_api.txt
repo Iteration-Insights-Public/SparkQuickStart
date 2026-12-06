@@ -172,6 +172,8 @@ spark_quick_start.orchestration.CandidateGuardTransformer._spark annotation Spar
 spark_quick_start.orchestration.CandidateGuardTransformer._stage_index annotation int
 spark_quick_start.orchestration.CandidateGuardTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.CandidateGuardTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
+spark_quick_start.orchestration.CandidateGuardTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.CandidateGuardTransformer.target_kinds constant None
 spark_quick_start.orchestration.ColumnNamingPolicy bases (builtins.object)
 spark_quick_start.orchestration.ColumnNamingPolicy class(row_key_column: 'str', hash_column: 'str', version_column: 'str', effective_from_column: 'str', effective_to_column: 'str', current_flag_column: 'str', deleted_flag_column: 'str', source_system_column: 'str', correlation_id_column: 'str') -> None
 spark_quick_start.orchestration.ColumnNamingPolicy dataclass frozen=True eq=True order=False
@@ -188,17 +190,18 @@ spark_quick_start.orchestration.ColumnNamingPolicy.hash_column annotation str
 spark_quick_start.orchestration.ColumnNamingPolicy.row_key_column annotation str
 spark_quick_start.orchestration.ColumnNamingPolicy.source_system_column annotation str
 spark_quick_start.orchestration.ColumnNamingPolicy.version_column annotation str
-spark_quick_start.orchestration.ConditionalTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
-spark_quick_start.orchestration.ConditionalTransformer class(predicate: 'Predicate', transformer: 'ProcessTransformer', label: 'str | None' = None) -> 'None'
+spark_quick_start.orchestration.ConditionalTransformer bases (builtins.object)
+spark_quick_start.orchestration.ConditionalTransformer class(predicate: 'Predicate', transformer: 'ProcessTransformer | CompositeStep', label: 'str | None' = None) -> 'None'
 spark_quick_start.orchestration.ConditionalTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
-spark_quick_start.orchestration.ConditionalTransformer._adapter annotation PlatformAdapter | None
-spark_quick_start.orchestration.ConditionalTransformer._logger annotation OrchestratorLogger | None
+spark_quick_start.orchestration.ConditionalTransformer._adapter annotation Any
+spark_quick_start.orchestration.ConditionalTransformer._logger annotation Any
 spark_quick_start.orchestration.ConditionalTransformer._metrics_collector annotation StageMetricsCollector | None
-spark_quick_start.orchestration.ConditionalTransformer._run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
-spark_quick_start.orchestration.ConditionalTransformer._spark annotation SparkSession | None
+spark_quick_start.orchestration.ConditionalTransformer._spark annotation Any
 spark_quick_start.orchestration.ConditionalTransformer._stage_index annotation int
-spark_quick_start.orchestration.ConditionalTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
-spark_quick_start.orchestration.ConditionalTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
+spark_quick_start.orchestration.ConditionalTransformer.active_step method(self) -> 'Any | None'
+spark_quick_start.orchestration.ConditionalTransformer.kind annotation ClassVar[Literal['process']]
+spark_quick_start.orchestration.ConditionalTransformer.kind constant 'process'
+spark_quick_start.orchestration.ConditionalTransformer.possible_steps method(self) -> 'tuple[Any, ...]'
 spark_quick_start.orchestration.Constants bases (builtins.object)
 spark_quick_start.orchestration.Constants class()
 spark_quick_start.orchestration.Constants.ANSI_ENABLED annotation bool
@@ -268,6 +271,8 @@ spark_quick_start.orchestration.DQDTransformer.source_count instance attribute
 spark_quick_start.orchestration.DQDTransformer.source_kind annotation ClassVar[str | None]
 spark_quick_start.orchestration.DQDTransformer.source_kind declaration None
 spark_quick_start.orchestration.DQDTransformer.target_count instance attribute
+spark_quick_start.orchestration.DQDTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.DQDTransformer.target_kinds constant None
 spark_quick_start.orchestration.DVHubTargetTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.DVHubTargetTransformer class()
 spark_quick_start.orchestration.DVHubTargetTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -279,7 +284,8 @@ spark_quick_start.orchestration.DVHubTargetTransformer._spark annotation SparkSe
 spark_quick_start.orchestration.DVHubTargetTransformer._stage_index annotation int
 spark_quick_start.orchestration.DVHubTargetTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.DVHubTargetTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.DVHubTargetTransformer.data_vault_style declaration 'dv_hub'
+spark_quick_start.orchestration.DVHubTargetTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.DVHubTargetTransformer.target_kinds constant frozenset({'dv_hub'})
 spark_quick_start.orchestration.DVHubWriterTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.DVHubWriterTransformer class() -> 'None'
 spark_quick_start.orchestration.DVHubWriterTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -291,11 +297,12 @@ spark_quick_start.orchestration.DVHubWriterTransformer._spark annotation SparkSe
 spark_quick_start.orchestration.DVHubWriterTransformer._stage_index annotation int
 spark_quick_start.orchestration.DVHubWriterTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.DVHubWriterTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.DVHubWriterTransformer.data_vault_style declaration 'dv_hub'
 spark_quick_start.orchestration.DVHubWriterTransformer.hwm_after instance attribute
 spark_quick_start.orchestration.DVHubWriterTransformer.hwm_before instance attribute
 spark_quick_start.orchestration.DVHubWriterTransformer.hwm_column instance attribute
 spark_quick_start.orchestration.DVHubWriterTransformer.inserted instance attribute
+spark_quick_start.orchestration.DVHubWriterTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.DVHubWriterTransformer.target_kinds constant frozenset({'dv_hub'})
 spark_quick_start.orchestration.DVHubWriterTransformer.updated instance attribute
 spark_quick_start.orchestration.DVLinkTargetTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.DVLinkTargetTransformer class()
@@ -308,7 +315,8 @@ spark_quick_start.orchestration.DVLinkTargetTransformer._spark annotation SparkS
 spark_quick_start.orchestration.DVLinkTargetTransformer._stage_index annotation int
 spark_quick_start.orchestration.DVLinkTargetTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.DVLinkTargetTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.DVLinkTargetTransformer.data_vault_style declaration 'dv_link'
+spark_quick_start.orchestration.DVLinkTargetTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.DVLinkTargetTransformer.target_kinds constant frozenset({'dv_link'})
 spark_quick_start.orchestration.DVLinkWriterTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.DVLinkWriterTransformer class() -> 'None'
 spark_quick_start.orchestration.DVLinkWriterTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -320,11 +328,12 @@ spark_quick_start.orchestration.DVLinkWriterTransformer._spark annotation SparkS
 spark_quick_start.orchestration.DVLinkWriterTransformer._stage_index annotation int
 spark_quick_start.orchestration.DVLinkWriterTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.DVLinkWriterTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.DVLinkWriterTransformer.data_vault_style declaration 'dv_link'
 spark_quick_start.orchestration.DVLinkWriterTransformer.hwm_after instance attribute
 spark_quick_start.orchestration.DVLinkWriterTransformer.hwm_before instance attribute
 spark_quick_start.orchestration.DVLinkWriterTransformer.hwm_column instance attribute
 spark_quick_start.orchestration.DVLinkWriterTransformer.inserted instance attribute
+spark_quick_start.orchestration.DVLinkWriterTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.DVLinkWriterTransformer.target_kinds constant frozenset({'dv_link'})
 spark_quick_start.orchestration.DVLinkWriterTransformer.updated instance attribute
 spark_quick_start.orchestration.DVSatelliteChangeDetectorTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.DVSatelliteChangeDetectorTransformer class()
@@ -337,7 +346,8 @@ spark_quick_start.orchestration.DVSatelliteChangeDetectorTransformer._spark anno
 spark_quick_start.orchestration.DVSatelliteChangeDetectorTransformer._stage_index annotation int
 spark_quick_start.orchestration.DVSatelliteChangeDetectorTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.DVSatelliteChangeDetectorTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.DVSatelliteChangeDetectorTransformer.data_vault_style declaration 'dv_satellite'
+spark_quick_start.orchestration.DVSatelliteChangeDetectorTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.DVSatelliteChangeDetectorTransformer.target_kinds constant frozenset({'dv_satellite'})
 spark_quick_start.orchestration.DVSatelliteIncrementalTargetTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.DVSatelliteIncrementalTargetTransformer class()
 spark_quick_start.orchestration.DVSatelliteIncrementalTargetTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -349,7 +359,8 @@ spark_quick_start.orchestration.DVSatelliteIncrementalTargetTransformer._spark a
 spark_quick_start.orchestration.DVSatelliteIncrementalTargetTransformer._stage_index annotation int
 spark_quick_start.orchestration.DVSatelliteIncrementalTargetTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.DVSatelliteIncrementalTargetTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.DVSatelliteIncrementalTargetTransformer.data_vault_style declaration 'dv_satellite'
+spark_quick_start.orchestration.DVSatelliteIncrementalTargetTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.DVSatelliteIncrementalTargetTransformer.target_kinds constant frozenset({'dv_satellite'})
 spark_quick_start.orchestration.DVSatelliteTargetTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.DVSatelliteTargetTransformer class()
 spark_quick_start.orchestration.DVSatelliteTargetTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -361,7 +372,8 @@ spark_quick_start.orchestration.DVSatelliteTargetTransformer._spark annotation S
 spark_quick_start.orchestration.DVSatelliteTargetTransformer._stage_index annotation int
 spark_quick_start.orchestration.DVSatelliteTargetTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.DVSatelliteTargetTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.DVSatelliteTargetTransformer.data_vault_style declaration 'dv_satellite'
+spark_quick_start.orchestration.DVSatelliteTargetTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.DVSatelliteTargetTransformer.target_kinds constant frozenset({'dv_satellite'})
 spark_quick_start.orchestration.DVSatelliteWriterTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.DVSatelliteWriterTransformer class() -> 'None'
 spark_quick_start.orchestration.DVSatelliteWriterTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -373,12 +385,33 @@ spark_quick_start.orchestration.DVSatelliteWriterTransformer._spark annotation S
 spark_quick_start.orchestration.DVSatelliteWriterTransformer._stage_index annotation int
 spark_quick_start.orchestration.DVSatelliteWriterTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.DVSatelliteWriterTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.DVSatelliteWriterTransformer.data_vault_style declaration 'dv_satellite'
 spark_quick_start.orchestration.DVSatelliteWriterTransformer.hwm_after instance attribute
 spark_quick_start.orchestration.DVSatelliteWriterTransformer.hwm_before instance attribute
 spark_quick_start.orchestration.DVSatelliteWriterTransformer.hwm_column instance attribute
 spark_quick_start.orchestration.DVSatelliteWriterTransformer.inserted instance attribute
+spark_quick_start.orchestration.DVSatelliteWriterTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.DVSatelliteWriterTransformer.target_kinds constant frozenset({'dv_satellite'})
 spark_quick_start.orchestration.DVSatelliteWriterTransformer.updated instance attribute
+spark_quick_start.orchestration.DataVaultConfig bases (builtins.object)
+spark_quick_start.orchestration.DataVaultConfig class(row_key_column: 'str', hash_column: 'str', deleted_flag_column: 'str', deleted_flag_value: 'str', not_deleted_flag_value: 'str', source_deleted_flag_value: 'str', source_deleted_flag_column: 'str | None', hash_separator: 'str', exclude_from_hash: 'tuple[str, ...]', hash_algorithm: 'str', load_ts_column: 'str', load_end_ts_column: 'str', pipeline_run_id_column: 'str | None', link_hub_key_columns: 'tuple[str, ...]') -> None
+spark_quick_start.orchestration.DataVaultConfig dataclass frozen=True eq=True order=False
+spark_quick_start.orchestration.DataVaultConfig.__eq__ method(self, other)
+spark_quick_start.orchestration.DataVaultConfig.__hash__ method(self)
+spark_quick_start.orchestration.DataVaultConfig.deleted_flag_column annotation str
+spark_quick_start.orchestration.DataVaultConfig.deleted_flag_value annotation str
+spark_quick_start.orchestration.DataVaultConfig.exclude_from_hash annotation tuple[str, ...]
+spark_quick_start.orchestration.DataVaultConfig.hash_algorithm annotation str
+spark_quick_start.orchestration.DataVaultConfig.hash_column annotation str
+spark_quick_start.orchestration.DataVaultConfig.hash_separator annotation str
+spark_quick_start.orchestration.DataVaultConfig.link_hub_key_columns annotation tuple[str, ...]
+spark_quick_start.orchestration.DataVaultConfig.load_end_ts_column annotation str
+spark_quick_start.orchestration.DataVaultConfig.load_ts_column annotation str
+spark_quick_start.orchestration.DataVaultConfig.not_deleted_flag_value annotation str
+spark_quick_start.orchestration.DataVaultConfig.pipeline_run_id_column annotation str | None
+spark_quick_start.orchestration.DataVaultConfig.row_key_column annotation str
+spark_quick_start.orchestration.DataVaultConfig.source_deleted_flag_column annotation str | None
+spark_quick_start.orchestration.DataVaultConfig.source_deleted_flag_value annotation str
+spark_quick_start.orchestration.DataVaultConfig.watermark_column method(self) -> 'str'
 spark_quick_start.orchestration.DebugTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.DebugTransformer class(label: 'str' = '', *, n: 'int' = 20, frames: 'list[str] | None' = None, show_schema: 'bool' = True, truncate: 'int' = 80, enabled: 'bool' = True) -> 'None'
 spark_quick_start.orchestration.DebugTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -390,6 +423,8 @@ spark_quick_start.orchestration.DebugTransformer._spark annotation SparkSession 
 spark_quick_start.orchestration.DebugTransformer._stage_index annotation int
 spark_quick_start.orchestration.DebugTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.DebugTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
+spark_quick_start.orchestration.DebugTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.DebugTransformer.target_kinds constant None
 spark_quick_start.orchestration.ErrorDetails bases (builtins.object)
 spark_quick_start.orchestration.ErrorDetails class(error_type: 'str', error_message: 'str', traceback: 'str | None' = None, context: 'dict[str, Any] | None' = None) -> None
 spark_quick_start.orchestration.ErrorDetails dataclass frozen=False eq=True order=False
@@ -404,7 +439,7 @@ spark_quick_start.orchestration.ErrorDetails.to_dict method(self) -> 'dict[str, 
 spark_quick_start.orchestration.ErrorDetails.traceback annotation str | None
 spark_quick_start.orchestration.ErrorDetails.traceback constant None
 spark_quick_start.orchestration.ExecutionMetrics bases (builtins.object)
-spark_quick_start.orchestration.ExecutionMetrics class(source_count: 'int' = 0, target_count: 'int' = 0, inserted_count: 'int' = 0, updated_count: 'int' = 0, duration_seconds: 'float' = 0.0, start_time: 'str' = '', end_time: 'str' = '', hwm_value_before: 'str | None' = None, hwm_value_after: 'str | None' = None) -> None
+spark_quick_start.orchestration.ExecutionMetrics class(source_count: 'int' = 0, target_count: 'int' = 0, inserted_count: 'int' = 0, updated_count: 'int' = 0, duration_seconds: 'float' = 0.0, start_time: 'str' = '', end_time: 'str' = '', hwm_value_before: 'str | None' = None, hwm_value_after: 'str | None' = None, hwm_column: 'str | None' = None) -> None
 spark_quick_start.orchestration.ExecutionMetrics dataclass frozen=False eq=True order=False
 spark_quick_start.orchestration.ExecutionMetrics.__eq__ method(self, other)
 spark_quick_start.orchestration.ExecutionMetrics.__hash__ constant None
@@ -412,6 +447,8 @@ spark_quick_start.orchestration.ExecutionMetrics.duration_seconds annotation flo
 spark_quick_start.orchestration.ExecutionMetrics.duration_seconds constant 0.0
 spark_quick_start.orchestration.ExecutionMetrics.end_time annotation str
 spark_quick_start.orchestration.ExecutionMetrics.end_time constant ''
+spark_quick_start.orchestration.ExecutionMetrics.hwm_column annotation str | None
+spark_quick_start.orchestration.ExecutionMetrics.hwm_column constant None
 spark_quick_start.orchestration.ExecutionMetrics.hwm_value_after annotation str | None
 spark_quick_start.orchestration.ExecutionMetrics.hwm_value_after constant None
 spark_quick_start.orchestration.ExecutionMetrics.hwm_value_before annotation str | None
@@ -459,7 +496,7 @@ spark_quick_start.orchestration.ExtensionsContext.__len__ method(self) -> 'int'
 spark_quick_start.orchestration.ExtensionsContext.from_raw classmethod(raw: 'Any') -> 'ExtensionsContext'
 spark_quick_start.orchestration.ExtensionsContext.get method(self, key: 'str', default: 'Any' = None) -> 'Any'
 spark_quick_start.orchestration.ExtensionsContext.to_dict method(self) -> 'dict[str, Any]'
-spark_quick_start.orchestration.GlobalContext bases (builtins.object)
+spark_quick_start.orchestration.GlobalContext bases (spark_quick_start.orchestration.models._ReadOnlySection)
 spark_quick_start.orchestration.GlobalContext class(data: 'dict[str, Any]') -> 'None'
 spark_quick_start.orchestration.GlobalContext.entity_name instance attribute
 spark_quick_start.orchestration.GlobalContext.id instance attribute
@@ -484,11 +521,18 @@ spark_quick_start.orchestration.KeyMergeTransformer.after_run method(self, state
 spark_quick_start.orchestration.KeyMergeTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
 spark_quick_start.orchestration.KeyMergeTransformer.check_keys instance attribute
 spark_quick_start.orchestration.KeyMergeTransformer.inserted instance attribute
-spark_quick_start.orchestration.KeyMergeTransformer.required_scd_type annotation ClassVar[str]
-spark_quick_start.orchestration.KeyMergeTransformer.required_scd_type declaration 'landing'
+spark_quick_start.orchestration.KeyMergeTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.KeyMergeTransformer.target_kinds constant frozenset({'landing'})
 spark_quick_start.orchestration.KeyMergeTransformer.updated instance attribute
+spark_quick_start.orchestration.LandingConfig bases (builtins.object)
+spark_quick_start.orchestration.LandingConfig class(load_ts_column: 'str') -> None
+spark_quick_start.orchestration.LandingConfig dataclass frozen=True eq=True order=False
+spark_quick_start.orchestration.LandingConfig.__eq__ method(self, other)
+spark_quick_start.orchestration.LandingConfig.__hash__ method(self)
+spark_quick_start.orchestration.LandingConfig.load_ts_column annotation str
+spark_quick_start.orchestration.LandingConfig.watermark_column method(self) -> 'str'
 spark_quick_start.orchestration.LoadContext bases (builtins.object)
-spark_quick_start.orchestration.LoadContext class(global_ctx: 'GlobalContext', staging_ctx: 'StagingContext', scd_ctx: 'SCDContext', runtime_ctx: 'RuntimeContext', logging_ctx: 'LoggingContext', hwm_ctx: 'HWMContext | None' = None, dqd_ctx: 'DQDContext | None' = None, extensions_ctx: 'ExtensionsContext' = <factory>, platform_ctx: 'PlatformContext' = <factory>, source_ctx: 'SourceContext | None' = None) -> None
+spark_quick_start.orchestration.LoadContext class(global_ctx: 'GlobalContext', staging_ctx: 'StagingContext', target_ctx: 'TargetContext', runtime_ctx: 'RuntimeContext', logging_ctx: 'LoggingContext', hwm_ctx: 'HWMContext | None' = None, dqd_ctx: 'DQDContext | None' = None, extensions_ctx: 'ExtensionsContext' = <factory>, platform_ctx: 'PlatformContext' = <factory>, source_ctx: 'SourceContext | None' = None) -> None
 spark_quick_start.orchestration.LoadContext dataclass frozen=True eq=True order=False
 spark_quick_start.orchestration.LoadContext.__eq__ method(self, other)
 spark_quick_start.orchestration.LoadContext.__hash__ method(self)
@@ -501,10 +545,10 @@ spark_quick_start.orchestration.LoadContext.hwm_ctx constant None
 spark_quick_start.orchestration.LoadContext.logging_ctx annotation LoggingContext
 spark_quick_start.orchestration.LoadContext.platform_ctx annotation PlatformContext
 spark_quick_start.orchestration.LoadContext.runtime_ctx annotation RuntimeContext
-spark_quick_start.orchestration.LoadContext.scd_ctx annotation SCDContext
 spark_quick_start.orchestration.LoadContext.source_ctx annotation SourceContext | None
 spark_quick_start.orchestration.LoadContext.source_ctx constant None
 spark_quick_start.orchestration.LoadContext.staging_ctx annotation StagingContext
+spark_quick_start.orchestration.LoadContext.target_ctx annotation TargetContext
 spark_quick_start.orchestration.LoadContextManager bases (builtins.object)
 spark_quick_start.orchestration.LoadContextManager class(load_context_json: 'str') -> 'None'
 spark_quick_start.orchestration.LoadContextManager.build_staging_phase_context method(self, stage_index: 'int', staging_nb_name: 'str') -> 'dict[str, Any]'
@@ -512,14 +556,15 @@ spark_quick_start.orchestration.LoadContextManager.dqd_ctx instance attribute
 spark_quick_start.orchestration.LoadContextManager.extensions_ctx instance attribute
 spark_quick_start.orchestration.LoadContextManager.global_ctx instance attribute
 spark_quick_start.orchestration.LoadContextManager.hwm_ctx instance attribute
+spark_quick_start.orchestration.LoadContextManager.load_context method(self) -> 'LoadContext'
 spark_quick_start.orchestration.LoadContextManager.logging_ctx instance attribute
-spark_quick_start.orchestration.LoadContextManager.parse method(self, data_storage_path: 'str', data_eng_path: 'str') -> 'LoadContextManager'
+spark_quick_start.orchestration.LoadContextManager.parse method(self, data_storage_path: 'str | None' = None, data_eng_path: 'str | None' = None) -> 'LoadContextManager'
 spark_quick_start.orchestration.LoadContextManager.platform_ctx instance attribute
 spark_quick_start.orchestration.LoadContextManager.raw_json instance attribute
 spark_quick_start.orchestration.LoadContextManager.runtime_ctx instance attribute
-spark_quick_start.orchestration.LoadContextManager.scd_ctx instance attribute
 spark_quick_start.orchestration.LoadContextManager.source_ctx instance attribute
 spark_quick_start.orchestration.LoadContextManager.staging_ctx instance attribute
+spark_quick_start.orchestration.LoadContextManager.target_ctx instance attribute
 spark_quick_start.orchestration.LoadContextManager.validate_all method(self) -> 'None'
 spark_quick_start.orchestration.LoadOrchestrator bases (builtins.object)
 spark_quick_start.orchestration.LoadOrchestrator class(load_context_json: 'str', spark: 'SparkSession', *, adapter: 'PlatformAdapter | None' = None, platform: 'str' = 'fabric', data_storage_path: 'str' = '', data_eng_path: 'str' = '', logger: 'OrchestratorLogger | None' = None) -> 'None'
@@ -527,7 +572,7 @@ spark_quick_start.orchestration.LoadOrchestrator.add method(self, transformer: '
 spark_quick_start.orchestration.LoadOrchestrator.add_if method(self, predicate: 'Any', transformer: 'Any', label: 'str | None' = None) -> 'LoadOrchestrator'
 spark_quick_start.orchestration.LoadOrchestrator.run method(self) -> 'ExecutionResult'
 spark_quick_start.orchestration.LoadOrchestrator.set_source method(self, predicate: 'Any', source_if_true: 'Any', source_if_false: 'Any', label: 'str | None' = None) -> 'LoadOrchestrator'
-spark_quick_start.orchestration.LoggingContext bases (builtins.object)
+spark_quick_start.orchestration.LoggingContext bases (spark_quick_start.orchestration.models._ReadOnlySection)
 spark_quick_start.orchestration.LoggingContext class(data: 'dict[str, Any]') -> 'None'
 spark_quick_start.orchestration.LoggingContext.log_file_dir instance attribute
 spark_quick_start.orchestration.LoggingContext.log_file_name instance attribute
@@ -550,7 +595,8 @@ spark_quick_start.orchestration.NativeSCDMergeTransformer.hwm_after annotation s
 spark_quick_start.orchestration.NativeSCDMergeTransformer.hwm_before annotation str | None
 spark_quick_start.orchestration.NativeSCDMergeTransformer.hwm_column annotation str | None
 spark_quick_start.orchestration.NativeSCDMergeTransformer.inserted instance attribute
-spark_quick_start.orchestration.NativeSCDMergeTransformer.scd_style_only declaration True
+spark_quick_start.orchestration.NativeSCDMergeTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.NativeSCDMergeTransformer.target_kinds constant frozenset({'scd1', 'scd2'})
 spark_quick_start.orchestration.NativeSCDMergeTransformer.updated instance attribute
 spark_quick_start.orchestration.PipelineState bases (builtins.object)
 spark_quick_start.orchestration.PipelineState class(df: 'DataFrame', frames: 'dict[str, DataFrame]' = <factory>, halted: 'bool' = False, halt_reason: 'str' = '', target_exists: 'bool | None' = None, debug_columns: 'frozenset[str]' = frozenset(), hash_separator: 'str | None' = None, cached: 'tuple[DataFrame, ...]' = ()) -> None
@@ -601,7 +647,9 @@ spark_quick_start.orchestration.ProcessTransformer._spark annotation SparkSessio
 spark_quick_start.orchestration.ProcessTransformer._stage_index annotation int
 spark_quick_start.orchestration.ProcessTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.ProcessTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.RuntimeContext bases (builtins.object)
+spark_quick_start.orchestration.ProcessTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.ProcessTransformer.target_kinds constant None
+spark_quick_start.orchestration.RuntimeContext bases (spark_quick_start.orchestration.models._ReadOnlySection)
 spark_quick_start.orchestration.RuntimeContext class(data: 'dict[str, Any]') -> 'None'
 spark_quick_start.orchestration.RuntimeContext.application_name instance attribute
 spark_quick_start.orchestration.RuntimeContext.capture_partitions instance attribute
@@ -626,7 +674,8 @@ spark_quick_start.orchestration.SCDCandidateVersionGuardTransformer._spark annot
 spark_quick_start.orchestration.SCDCandidateVersionGuardTransformer._stage_index annotation int
 spark_quick_start.orchestration.SCDCandidateVersionGuardTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.SCDCandidateVersionGuardTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.SCDCandidateVersionGuardTransformer.scd_style_only declaration True
+spark_quick_start.orchestration.SCDCandidateVersionGuardTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.SCDCandidateVersionGuardTransformer.target_kinds constant frozenset({'scd1', 'scd2'})
 spark_quick_start.orchestration.SCDChangeDetectorTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.SCDChangeDetectorTransformer class(*, exclude_from_hash: 'Sequence[str] | None' = None, hash_null_token: 'str' = '<NULL>', hash_separator: 'str | None' = None, debug_hash_string_column: 'str | None' = None) -> 'None'
 spark_quick_start.orchestration.SCDChangeDetectorTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -638,44 +687,8 @@ spark_quick_start.orchestration.SCDChangeDetectorTransformer._spark annotation S
 spark_quick_start.orchestration.SCDChangeDetectorTransformer._stage_index annotation int
 spark_quick_start.orchestration.SCDChangeDetectorTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.SCDChangeDetectorTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.SCDChangeDetectorTransformer.scd_style_only declaration True
-spark_quick_start.orchestration.SCDContext bases (builtins.object)
-spark_quick_start.orchestration.SCDContext class(data: 'dict[str, Any]', policy: 'ColumnNamingPolicy | None' = None) -> 'None'
-spark_quick_start.orchestration.SCDContext.business_key_column instance attribute
-spark_quick_start.orchestration.SCDContext.correlation_id_column instance attribute
-spark_quick_start.orchestration.SCDContext.current_flag_column instance attribute
-spark_quick_start.orchestration.SCDContext.current_flag_value instance attribute
-spark_quick_start.orchestration.SCDContext.default_max_timestamp instance attribute
-spark_quick_start.orchestration.SCDContext.default_max_timestamp_utc property(self) -> 'datetime'
-spark_quick_start.orchestration.SCDContext.deleted_flag_column instance attribute
-spark_quick_start.orchestration.SCDContext.deleted_flag_value instance attribute
-spark_quick_start.orchestration.SCDContext.effective_from_column instance attribute
-spark_quick_start.orchestration.SCDContext.effective_to_column instance attribute
-spark_quick_start.orchestration.SCDContext.exclude_from_hash instance attribute
-spark_quick_start.orchestration.SCDContext.hash_algorithm instance attribute
-spark_quick_start.orchestration.SCDContext.hash_column instance attribute
-spark_quick_start.orchestration.SCDContext.hash_separator instance attribute
-spark_quick_start.orchestration.SCDContext.inactive_flag_value instance attribute
-spark_quick_start.orchestration.SCDContext.is_data_vault property(self) -> 'bool'
-spark_quick_start.orchestration.SCDContext.link_hub_key_columns instance attribute
-spark_quick_start.orchestration.SCDContext.load_end_ts_column instance attribute
-spark_quick_start.orchestration.SCDContext.load_ts_column instance attribute
-spark_quick_start.orchestration.SCDContext.load_type instance attribute
-spark_quick_start.orchestration.SCDContext.not_deleted_flag_value instance attribute
-spark_quick_start.orchestration.SCDContext.pipeline_run_id_column instance attribute
-spark_quick_start.orchestration.SCDContext.require_data_vault_style method(self, step: 'str', style: 'str') -> 'None'
-spark_quick_start.orchestration.SCDContext.require_scd_style method(self, step: 'str') -> 'None'
-spark_quick_start.orchestration.SCDContext.require_scd_type method(self, step: 'str', scd_type: 'str') -> 'None'
-spark_quick_start.orchestration.SCDContext.row_key_column instance attribute
-spark_quick_start.orchestration.SCDContext.scd_row_hashing instance attribute
-spark_quick_start.orchestration.SCDContext.scd_type instance attribute
-spark_quick_start.orchestration.SCDContext.source_deleted_flag_column instance attribute
-spark_quick_start.orchestration.SCDContext.source_deleted_flag_value instance attribute
-spark_quick_start.orchestration.SCDContext.source_system_column instance attribute
-spark_quick_start.orchestration.SCDContext.source_system_from_source instance attribute
-spark_quick_start.orchestration.SCDContext.validate method(self) -> 'None'
-spark_quick_start.orchestration.SCDContext.version_column instance attribute
-spark_quick_start.orchestration.SCDContext.was_given method(self, key: 'str') -> 'bool'
+spark_quick_start.orchestration.SCDChangeDetectorTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.SCDChangeDetectorTransformer.target_kinds constant frozenset({'scd1', 'scd2'})
 spark_quick_start.orchestration.SCDGracefulChangeDetectorTransformer bases (spark_quick_start.orchestration.SCDChangeDetectorTransformer)
 spark_quick_start.orchestration.SCDGracefulChangeDetectorTransformer class(*, exclude_from_hash: 'Sequence[str] | None' = None, hash_null_token: 'str' = '<NULL>', hash_separator: 'str | None' = None, debug_hash_string_column: 'str | None' = None) -> 'None'
 spark_quick_start.orchestration.SCDGracefulChangeDetectorTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -687,7 +700,8 @@ spark_quick_start.orchestration.SCDGracefulChangeDetectorTransformer._spark anno
 spark_quick_start.orchestration.SCDGracefulChangeDetectorTransformer._stage_index annotation int
 spark_quick_start.orchestration.SCDGracefulChangeDetectorTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.SCDGracefulChangeDetectorTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.SCDGracefulChangeDetectorTransformer.scd_style_only declaration True
+spark_quick_start.orchestration.SCDGracefulChangeDetectorTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.SCDGracefulChangeDetectorTransformer.target_kinds constant frozenset({'scd1', 'scd2'})
 spark_quick_start.orchestration.SCDTargetTableTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.SCDTargetTableTransformer class()
 spark_quick_start.orchestration.SCDTargetTableTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -699,7 +713,32 @@ spark_quick_start.orchestration.SCDTargetTableTransformer._spark annotation Spar
 spark_quick_start.orchestration.SCDTargetTableTransformer._stage_index annotation int
 spark_quick_start.orchestration.SCDTargetTableTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.SCDTargetTableTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.SCDTargetTableTransformer.scd_style_only declaration True
+spark_quick_start.orchestration.SCDTargetTableTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.SCDTargetTableTransformer.target_kinds constant frozenset({'scd1', 'scd2'})
+spark_quick_start.orchestration.ScdConfig bases (builtins.object)
+spark_quick_start.orchestration.ScdConfig class(row_key_column: 'str', hash_column: 'str', version_column: 'str', effective_from_column: 'str', effective_to_column: 'str', current_flag_column: 'str', deleted_flag_column: 'str', current_flag_value: 'str', inactive_flag_value: 'str', deleted_flag_value: 'str', not_deleted_flag_value: 'str', source_deleted_flag_value: 'str', source_deleted_flag_column: 'str | None', default_max_timestamp: 'str', hash_separator: 'str', exclude_from_hash: 'tuple[str, ...]', scd_row_hashing: 'bool') -> None
+spark_quick_start.orchestration.ScdConfig dataclass frozen=True eq=True order=False
+spark_quick_start.orchestration.ScdConfig.__eq__ method(self, other)
+spark_quick_start.orchestration.ScdConfig.__hash__ method(self)
+spark_quick_start.orchestration.ScdConfig.current_flag_column annotation str
+spark_quick_start.orchestration.ScdConfig.current_flag_value annotation str
+spark_quick_start.orchestration.ScdConfig.default_max_timestamp annotation str
+spark_quick_start.orchestration.ScdConfig.default_max_timestamp_utc property(self) -> 'datetime'
+spark_quick_start.orchestration.ScdConfig.deleted_flag_column annotation str
+spark_quick_start.orchestration.ScdConfig.deleted_flag_value annotation str
+spark_quick_start.orchestration.ScdConfig.effective_from_column annotation str
+spark_quick_start.orchestration.ScdConfig.effective_to_column annotation str
+spark_quick_start.orchestration.ScdConfig.exclude_from_hash annotation tuple[str, ...]
+spark_quick_start.orchestration.ScdConfig.hash_column annotation str
+spark_quick_start.orchestration.ScdConfig.hash_separator annotation str
+spark_quick_start.orchestration.ScdConfig.inactive_flag_value annotation str
+spark_quick_start.orchestration.ScdConfig.not_deleted_flag_value annotation str
+spark_quick_start.orchestration.ScdConfig.row_key_column annotation str
+spark_quick_start.orchestration.ScdConfig.scd_row_hashing annotation bool
+spark_quick_start.orchestration.ScdConfig.source_deleted_flag_column annotation str | None
+spark_quick_start.orchestration.ScdConfig.source_deleted_flag_value annotation str
+spark_quick_start.orchestration.ScdConfig.version_column annotation str
+spark_quick_start.orchestration.ScdConfig.watermark_column method(self) -> 'str'
 spark_quick_start.orchestration.SourceContext bases (spark_quick_start.orchestration.ExtensionsContext)
 spark_quick_start.orchestration.SourceContext class(data: 'Mapping[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.SourceContext.__contains__ method(self, key: 'object') -> 'bool'
@@ -726,6 +765,8 @@ spark_quick_start.orchestration.SourceTransformer.before_run method(self, ctx: '
 spark_quick_start.orchestration.SourceTransformer.produce method(self, ctx: 'LoadContext') -> 'PipelineState'
 spark_quick_start.orchestration.SourceTransformer.source_kind annotation ClassVar[str | None]
 spark_quick_start.orchestration.SourceTransformer.source_kind declaration None
+spark_quick_start.orchestration.SourceTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.SourceTransformer.target_kinds constant None
 spark_quick_start.orchestration.StagedKeyGuardTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.StagedKeyGuardTransformer class(*, sample_n: 'int' = 5) -> 'None'
 spark_quick_start.orchestration.StagedKeyGuardTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -737,10 +778,32 @@ spark_quick_start.orchestration.StagedKeyGuardTransformer._spark annotation Spar
 spark_quick_start.orchestration.StagedKeyGuardTransformer._stage_index annotation int
 spark_quick_start.orchestration.StagedKeyGuardTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.StagedKeyGuardTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.StagingContext bases (builtins.object)
+spark_quick_start.orchestration.StagedKeyGuardTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.StagedKeyGuardTransformer.target_kinds constant None
+spark_quick_start.orchestration.StagingContext bases (spark_quick_start.orchestration.models._ReadOnlySection)
 spark_quick_start.orchestration.StagingContext class(data: 'dict[str, Any]') -> 'None'
 spark_quick_start.orchestration.StagingContext.stages instance attribute
 spark_quick_start.orchestration.StagingContext.validate method(self, *, has_dqd: 'bool' = False, has_source: 'bool' = False) -> 'None'
+spark_quick_start.orchestration.StagingPhaseContext bases (builtins.object)
+spark_quick_start.orchestration.StagingPhaseContext class(stage_name: 'str | None', stage_index: 'int | None', _sections: 'dict[str, Any]') -> None
+spark_quick_start.orchestration.StagingPhaseContext dataclass frozen=True eq=False order=False
+spark_quick_start.orchestration.StagingPhaseContext.call method(self, create_staging_dataframe: 'Callable[..., Any]') -> 'Any'
+spark_quick_start.orchestration.StagingPhaseContext.data_storage_path property(self) -> 'str'
+spark_quick_start.orchestration.StagingPhaseContext.extensions_context property(self) -> 'dict[str, Any]'
+spark_quick_start.orchestration.StagingPhaseContext.from_payload classmethod(payload: 'dict[str, Any]', *, notebook_name: 'str | None') -> 'StagingPhaseContext'
+spark_quick_start.orchestration.StagingPhaseContext.global_context property(self) -> 'dict[str, Any]'
+spark_quick_start.orchestration.StagingPhaseContext.hwm_context property(self) -> 'dict[str, Any] | None'
+spark_quick_start.orchestration.StagingPhaseContext.logging_context property(self) -> 'dict[str, Any]'
+spark_quick_start.orchestration.StagingPhaseContext.phase_table_path property(self) -> 'str'
+spark_quick_start.orchestration.StagingPhaseContext.platform_context property(self) -> 'dict[str, Any]'
+spark_quick_start.orchestration.StagingPhaseContext.runtime_context property(self) -> 'dict[str, Any]'
+spark_quick_start.orchestration.StagingPhaseContext.source_system property(self) -> 'str | None'
+spark_quick_start.orchestration.StagingPhaseContext.stage_index annotation int | None
+spark_quick_start.orchestration.StagingPhaseContext.stage_name annotation str | None
+spark_quick_start.orchestration.StagingPhaseContext.staging_context property(self) -> 'dict[str, Any]'
+spark_quick_start.orchestration.StagingPhaseContext.target_context property(self) -> 'dict[str, Any]'
+spark_quick_start.orchestration.StagingPhaseContext.to_json method(self) -> 'str'
+spark_quick_start.orchestration.StagingPhaseContext.to_payload method(self) -> 'dict[str, Any]'
 spark_quick_start.orchestration.StagingTransformer bases (spark_quick_start.orchestration.SourceTransformer)
 spark_quick_start.orchestration.StagingTransformer class() -> 'None'
 spark_quick_start.orchestration.StagingTransformer._adapter annotation PlatformAdapter | None
@@ -759,10 +822,68 @@ spark_quick_start.orchestration.StagingTransformer.source_count instance attribu
 spark_quick_start.orchestration.StagingTransformer.source_kind annotation ClassVar[str | None]
 spark_quick_start.orchestration.StagingTransformer.source_kind declaration None
 spark_quick_start.orchestration.StagingTransformer.target_count instance attribute
+spark_quick_start.orchestration.StagingTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.StagingTransformer.target_kinds constant None
+spark_quick_start.orchestration.TargetContext bases (spark_quick_start.orchestration.models._TargetSettings)
+spark_quick_start.orchestration.TargetContext class(data: 'dict[str, Any]', policy: 'ColumnNamingPolicy | None' = None) -> 'None'
+spark_quick_start.orchestration.TargetContext.business_key_column instance attribute
+spark_quick_start.orchestration.TargetContext.core property(self) -> 'TargetCore'
+spark_quick_start.orchestration.TargetContext.correlation_id_column instance attribute
+spark_quick_start.orchestration.TargetContext.current_flag_column instance attribute
+spark_quick_start.orchestration.TargetContext.current_flag_value instance attribute
+spark_quick_start.orchestration.TargetContext.data_vault_config method(self, step: 'str', style: 'str | None' = None) -> 'DataVaultConfig'
+spark_quick_start.orchestration.TargetContext.default_max_timestamp instance attribute
+spark_quick_start.orchestration.TargetContext.default_max_timestamp_utc property(self) -> 'datetime'
+spark_quick_start.orchestration.TargetContext.deleted_flag_column instance attribute
+spark_quick_start.orchestration.TargetContext.deleted_flag_value instance attribute
+spark_quick_start.orchestration.TargetContext.effective_from_column instance attribute
+spark_quick_start.orchestration.TargetContext.effective_to_column instance attribute
+spark_quick_start.orchestration.TargetContext.exclude_from_hash instance attribute
+spark_quick_start.orchestration.TargetContext.hash_algorithm instance attribute
+spark_quick_start.orchestration.TargetContext.hash_column instance attribute
+spark_quick_start.orchestration.TargetContext.hash_separator instance attribute
+spark_quick_start.orchestration.TargetContext.inactive_flag_value instance attribute
+spark_quick_start.orchestration.TargetContext.is_data_vault property(self) -> 'bool'
+spark_quick_start.orchestration.TargetContext.kind property(self) -> 'str'
+spark_quick_start.orchestration.TargetContext.landing_config method(self, step: 'str') -> 'LandingConfig'
+spark_quick_start.orchestration.TargetContext.link_hub_key_columns instance attribute
+spark_quick_start.orchestration.TargetContext.load_end_ts_column instance attribute
+spark_quick_start.orchestration.TargetContext.load_ts_column instance attribute
+spark_quick_start.orchestration.TargetContext.load_type instance attribute
+spark_quick_start.orchestration.TargetContext.not_deleted_flag_value instance attribute
+spark_quick_start.orchestration.TargetContext.pipeline_run_id_column instance attribute
+spark_quick_start.orchestration.TargetContext.properties instance attribute
+spark_quick_start.orchestration.TargetContext.require_kind method(self, step: 'str', kinds: 'frozenset[str]') -> 'None'
+spark_quick_start.orchestration.TargetContext.row_key_column instance attribute
+spark_quick_start.orchestration.TargetContext.scd_config method(self, step: 'str') -> 'ScdConfig'
+spark_quick_start.orchestration.TargetContext.scd_row_hashing instance attribute
+spark_quick_start.orchestration.TargetContext.source_deleted_flag_column instance attribute
+spark_quick_start.orchestration.TargetContext.source_deleted_flag_value instance attribute
+spark_quick_start.orchestration.TargetContext.source_system_column instance attribute
+spark_quick_start.orchestration.TargetContext.source_system_from_source instance attribute
+spark_quick_start.orchestration.TargetContext.style property(self) -> 'ScdConfig | DataVaultConfig | LandingConfig'
+spark_quick_start.orchestration.TargetContext.validate method(self) -> 'None'
+spark_quick_start.orchestration.TargetContext.version_column instance attribute
+spark_quick_start.orchestration.TargetContext.was_given method(self, key: 'str') -> 'bool'
+spark_quick_start.orchestration.TargetCore bases (builtins.object)
+spark_quick_start.orchestration.TargetCore class(kind: 'str', business_key_column: 'str', source_system_column: 'str', correlation_id_column: 'str', load_type: 'str', source_system_from_source: 'bool') -> None
+spark_quick_start.orchestration.TargetCore dataclass frozen=True eq=True order=False
+spark_quick_start.orchestration.TargetCore.__eq__ method(self, other)
+spark_quick_start.orchestration.TargetCore.__hash__ method(self)
+spark_quick_start.orchestration.TargetCore.business_key_column annotation str
+spark_quick_start.orchestration.TargetCore.correlation_id_column annotation str
+spark_quick_start.orchestration.TargetCore.kind annotation str
+spark_quick_start.orchestration.TargetCore.load_type annotation str
+spark_quick_start.orchestration.TargetCore.source_system_column annotation str
+spark_quick_start.orchestration.TargetCore.source_system_from_source annotation bool
 spark_quick_start.orchestration.default_pipeline function(load_context_json: 'str', spark: 'SparkSession', *, adapter: 'PlatformAdapter | None' = None, platform: 'str' = 'fabric', data_storage_path: 'str' = '', data_eng_path: 'str' = '', logger: 'OrchestratorLogger | None' = None) -> 'LoadOrchestrator'
 spark_quick_start.orchestration.dv_hub_pipeline function(load_context_json: 'str', spark: 'SparkSession', *, adapter: 'PlatformAdapter | None' = None, platform: 'str' = 'fabric', data_storage_path: 'str' = '', data_eng_path: 'str' = '', logger: 'OrchestratorLogger | None' = None) -> 'LoadOrchestrator'
 spark_quick_start.orchestration.dv_link_pipeline function(load_context_json: 'str', spark: 'SparkSession', *, adapter: 'PlatformAdapter | None' = None, platform: 'str' = 'fabric', data_storage_path: 'str' = '', data_eng_path: 'str' = '', logger: 'OrchestratorLogger | None' = None) -> 'LoadOrchestrator'
 spark_quick_start.orchestration.dv_satellite_pipeline function(load_context_json: 'str', spark: 'SparkSession', *, adapter: 'PlatformAdapter | None' = None, platform: 'str' = 'fabric', data_storage_path: 'str' = '', data_eng_path: 'str' = '', logger: 'OrchestratorLogger | None' = None) -> 'LoadOrchestrator'
+spark_quick_start.orchestration.load_context_from_json function(load_context_json: 'str', *, data_storage_path: 'str | None' = None, data_eng_path: 'str | None' = None, validate: 'bool' = True) -> 'LoadContext'
+spark_quick_start.orchestration.migrate_load_context function(load_context: 'str | Mapping[str, Any]') -> 'dict[str, Any]'
+spark_quick_start.orchestration.migrate_scd_context function(scd_context: 'Mapping[str, Any]') -> 'dict[str, Any]'
+spark_quick_start.orchestration.staging_phase function(stage_context_str: 'str', *, adapter: 'PlatformAdapter | None' = None, stage_name: 'str | None' = None, data_storage_path: 'str | None' = None, data_eng_path: 'str | None' = None, validate: 'bool' = True) -> 'StagingPhaseContext'
 spark_quick_start.orchestration.transformers.AlwaysRunTransformer abstract (_run)
 spark_quick_start.orchestration.transformers.AlwaysRunTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.transformers.AlwaysRunTransformer class()
@@ -775,6 +896,8 @@ spark_quick_start.orchestration.transformers.AlwaysRunTransformer._spark annotat
 spark_quick_start.orchestration.transformers.AlwaysRunTransformer._stage_index annotation int
 spark_quick_start.orchestration.transformers.AlwaysRunTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.AlwaysRunTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
+spark_quick_start.orchestration.transformers.AlwaysRunTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.AlwaysRunTransformer.target_kinds constant None
 spark_quick_start.orchestration.transformers.CandidateGuardTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.transformers.CandidateGuardTransformer class(*, sample_n: 'int' = 5) -> 'None'
 spark_quick_start.orchestration.transformers.CandidateGuardTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -786,32 +909,40 @@ spark_quick_start.orchestration.transformers.CandidateGuardTransformer._spark an
 spark_quick_start.orchestration.transformers.CandidateGuardTransformer._stage_index annotation int
 spark_quick_start.orchestration.transformers.CandidateGuardTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.CandidateGuardTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.transformers.ConditionalSourceTransformer bases (spark_quick_start.orchestration.SourceTransformer)
-spark_quick_start.orchestration.transformers.ConditionalSourceTransformer class(predicate: 'Predicate', source_if_true: 'SourceTransformer', source_if_false: 'SourceTransformer', label: 'str | None' = None) -> 'None'
-spark_quick_start.orchestration.transformers.ConditionalSourceTransformer._adapter annotation PlatformAdapter | None
-spark_quick_start.orchestration.transformers.ConditionalSourceTransformer._logger annotation OrchestratorLogger | None
+spark_quick_start.orchestration.transformers.CandidateGuardTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.CandidateGuardTransformer.target_kinds constant None
+spark_quick_start.orchestration.transformers.CompositeStep bases (typing.Protocol)
+spark_quick_start.orchestration.transformers.CompositeStep class(*args, **kwargs)
+spark_quick_start.orchestration.transformers.CompositeStep protocol runtime_checkable=True
+spark_quick_start.orchestration.transformers.CompositeStep.active_step method(self) -> 'Any | None'
+spark_quick_start.orchestration.transformers.CompositeStep.kind annotation ClassVar[Kind]
+spark_quick_start.orchestration.transformers.CompositeStep.possible_steps method(self) -> 'tuple[Any, ...]'
+spark_quick_start.orchestration.transformers.ConditionalSourceTransformer bases (builtins.object)
+spark_quick_start.orchestration.transformers.ConditionalSourceTransformer class(predicate: 'Predicate', source_if_true: 'SourceTransformer | CompositeStep', source_if_false: 'SourceTransformer | CompositeStep', label: 'str | None' = None) -> 'None'
+spark_quick_start.orchestration.transformers.ConditionalSourceTransformer._adapter annotation Any
+spark_quick_start.orchestration.transformers.ConditionalSourceTransformer._logger annotation Any
 spark_quick_start.orchestration.transformers.ConditionalSourceTransformer._metrics_collector annotation StageMetricsCollector | None
-spark_quick_start.orchestration.transformers.ConditionalSourceTransformer._produce method(self, ctx: 'LoadContext') -> 'PipelineState'
-spark_quick_start.orchestration.transformers.ConditionalSourceTransformer._spark annotation SparkSession | None
+spark_quick_start.orchestration.transformers.ConditionalSourceTransformer._spark annotation Any
 spark_quick_start.orchestration.transformers.ConditionalSourceTransformer._stage_index annotation int
-spark_quick_start.orchestration.transformers.ConditionalSourceTransformer.after_run method(self, ctx: 'LoadContext', df: 'DataFrame | None' = None, *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
-spark_quick_start.orchestration.transformers.ConditionalSourceTransformer.before_run method(self, ctx: 'LoadContext', df: 'DataFrame | None' = None) -> 'None'
+spark_quick_start.orchestration.transformers.ConditionalSourceTransformer.active_step method(self) -> 'Any | None'
+spark_quick_start.orchestration.transformers.ConditionalSourceTransformer.kind annotation ClassVar[Literal['source']]
+spark_quick_start.orchestration.transformers.ConditionalSourceTransformer.kind constant 'source'
+spark_quick_start.orchestration.transformers.ConditionalSourceTransformer.possible_steps method(self) -> 'tuple[Any, ...]'
 spark_quick_start.orchestration.transformers.ConditionalSourceTransformer.produce method(self, ctx: 'LoadContext') -> 'PipelineState'
-spark_quick_start.orchestration.transformers.ConditionalSourceTransformer.selected_source instance attribute
-spark_quick_start.orchestration.transformers.ConditionalSourceTransformer.source_kind annotation ClassVar[str | None]
-spark_quick_start.orchestration.transformers.ConditionalSourceTransformer.source_kind declaration None
-spark_quick_start.orchestration.transformers.ConditionalSourceTransformer.sources property(self) -> 'tuple[SourceTransformer, SourceTransformer]'
-spark_quick_start.orchestration.transformers.ConditionalTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
-spark_quick_start.orchestration.transformers.ConditionalTransformer class(predicate: 'Predicate', transformer: 'ProcessTransformer', label: 'str | None' = None) -> 'None'
+spark_quick_start.orchestration.transformers.ConditionalSourceTransformer.selected_source property(self) -> 'Any | None'
+spark_quick_start.orchestration.transformers.ConditionalSourceTransformer.sources property(self) -> 'tuple[Any, ...]'
+spark_quick_start.orchestration.transformers.ConditionalTransformer bases (builtins.object)
+spark_quick_start.orchestration.transformers.ConditionalTransformer class(predicate: 'Predicate', transformer: 'ProcessTransformer | CompositeStep', label: 'str | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.ConditionalTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
-spark_quick_start.orchestration.transformers.ConditionalTransformer._adapter annotation PlatformAdapter | None
-spark_quick_start.orchestration.transformers.ConditionalTransformer._logger annotation OrchestratorLogger | None
+spark_quick_start.orchestration.transformers.ConditionalTransformer._adapter annotation Any
+spark_quick_start.orchestration.transformers.ConditionalTransformer._logger annotation Any
 spark_quick_start.orchestration.transformers.ConditionalTransformer._metrics_collector annotation StageMetricsCollector | None
-spark_quick_start.orchestration.transformers.ConditionalTransformer._run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
-spark_quick_start.orchestration.transformers.ConditionalTransformer._spark annotation SparkSession | None
+spark_quick_start.orchestration.transformers.ConditionalTransformer._spark annotation Any
 spark_quick_start.orchestration.transformers.ConditionalTransformer._stage_index annotation int
-spark_quick_start.orchestration.transformers.ConditionalTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
-spark_quick_start.orchestration.transformers.ConditionalTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
+spark_quick_start.orchestration.transformers.ConditionalTransformer.active_step method(self) -> 'Any | None'
+spark_quick_start.orchestration.transformers.ConditionalTransformer.kind annotation ClassVar[Literal['process']]
+spark_quick_start.orchestration.transformers.ConditionalTransformer.kind constant 'process'
+spark_quick_start.orchestration.transformers.ConditionalTransformer.possible_steps method(self) -> 'tuple[Any, ...]'
 spark_quick_start.orchestration.transformers.DQDTransformer bases (spark_quick_start.orchestration.SourceTransformer)
 spark_quick_start.orchestration.transformers.DQDTransformer class(dqd_definition: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.DQDTransformer._adapter annotation PlatformAdapter | None
@@ -831,6 +962,8 @@ spark_quick_start.orchestration.transformers.DQDTransformer.source_count instanc
 spark_quick_start.orchestration.transformers.DQDTransformer.source_kind annotation ClassVar[str | None]
 spark_quick_start.orchestration.transformers.DQDTransformer.source_kind declaration None
 spark_quick_start.orchestration.transformers.DQDTransformer.target_count instance attribute
+spark_quick_start.orchestration.transformers.DQDTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.DQDTransformer.target_kinds constant None
 spark_quick_start.orchestration.transformers.DVHubTargetTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.transformers.DVHubTargetTransformer class()
 spark_quick_start.orchestration.transformers.DVHubTargetTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -842,7 +975,8 @@ spark_quick_start.orchestration.transformers.DVHubTargetTransformer._spark annot
 spark_quick_start.orchestration.transformers.DVHubTargetTransformer._stage_index annotation int
 spark_quick_start.orchestration.transformers.DVHubTargetTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.DVHubTargetTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.transformers.DVHubTargetTransformer.data_vault_style declaration 'dv_hub'
+spark_quick_start.orchestration.transformers.DVHubTargetTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.DVHubTargetTransformer.target_kinds constant frozenset({'dv_hub'})
 spark_quick_start.orchestration.transformers.DVHubWriterTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.transformers.DVHubWriterTransformer class() -> 'None'
 spark_quick_start.orchestration.transformers.DVHubWriterTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -854,11 +988,12 @@ spark_quick_start.orchestration.transformers.DVHubWriterTransformer._spark annot
 spark_quick_start.orchestration.transformers.DVHubWriterTransformer._stage_index annotation int
 spark_quick_start.orchestration.transformers.DVHubWriterTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.DVHubWriterTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.transformers.DVHubWriterTransformer.data_vault_style declaration 'dv_hub'
 spark_quick_start.orchestration.transformers.DVHubWriterTransformer.hwm_after instance attribute
 spark_quick_start.orchestration.transformers.DVHubWriterTransformer.hwm_before instance attribute
 spark_quick_start.orchestration.transformers.DVHubWriterTransformer.hwm_column instance attribute
 spark_quick_start.orchestration.transformers.DVHubWriterTransformer.inserted instance attribute
+spark_quick_start.orchestration.transformers.DVHubWriterTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.DVHubWriterTransformer.target_kinds constant frozenset({'dv_hub'})
 spark_quick_start.orchestration.transformers.DVHubWriterTransformer.updated instance attribute
 spark_quick_start.orchestration.transformers.DVLinkTargetTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.transformers.DVLinkTargetTransformer class()
@@ -871,7 +1006,8 @@ spark_quick_start.orchestration.transformers.DVLinkTargetTransformer._spark anno
 spark_quick_start.orchestration.transformers.DVLinkTargetTransformer._stage_index annotation int
 spark_quick_start.orchestration.transformers.DVLinkTargetTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.DVLinkTargetTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.transformers.DVLinkTargetTransformer.data_vault_style declaration 'dv_link'
+spark_quick_start.orchestration.transformers.DVLinkTargetTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.DVLinkTargetTransformer.target_kinds constant frozenset({'dv_link'})
 spark_quick_start.orchestration.transformers.DVLinkWriterTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.transformers.DVLinkWriterTransformer class() -> 'None'
 spark_quick_start.orchestration.transformers.DVLinkWriterTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -883,11 +1019,12 @@ spark_quick_start.orchestration.transformers.DVLinkWriterTransformer._spark anno
 spark_quick_start.orchestration.transformers.DVLinkWriterTransformer._stage_index annotation int
 spark_quick_start.orchestration.transformers.DVLinkWriterTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.DVLinkWriterTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.transformers.DVLinkWriterTransformer.data_vault_style declaration 'dv_link'
 spark_quick_start.orchestration.transformers.DVLinkWriterTransformer.hwm_after instance attribute
 spark_quick_start.orchestration.transformers.DVLinkWriterTransformer.hwm_before instance attribute
 spark_quick_start.orchestration.transformers.DVLinkWriterTransformer.hwm_column instance attribute
 spark_quick_start.orchestration.transformers.DVLinkWriterTransformer.inserted instance attribute
+spark_quick_start.orchestration.transformers.DVLinkWriterTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.DVLinkWriterTransformer.target_kinds constant frozenset({'dv_link'})
 spark_quick_start.orchestration.transformers.DVLinkWriterTransformer.updated instance attribute
 spark_quick_start.orchestration.transformers.DVSatelliteChangeDetectorTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.transformers.DVSatelliteChangeDetectorTransformer class()
@@ -900,7 +1037,8 @@ spark_quick_start.orchestration.transformers.DVSatelliteChangeDetectorTransforme
 spark_quick_start.orchestration.transformers.DVSatelliteChangeDetectorTransformer._stage_index annotation int
 spark_quick_start.orchestration.transformers.DVSatelliteChangeDetectorTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.DVSatelliteChangeDetectorTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.transformers.DVSatelliteChangeDetectorTransformer.data_vault_style declaration 'dv_satellite'
+spark_quick_start.orchestration.transformers.DVSatelliteChangeDetectorTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.DVSatelliteChangeDetectorTransformer.target_kinds constant frozenset({'dv_satellite'})
 spark_quick_start.orchestration.transformers.DVSatelliteIncrementalTargetTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.transformers.DVSatelliteIncrementalTargetTransformer class()
 spark_quick_start.orchestration.transformers.DVSatelliteIncrementalTargetTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -912,7 +1050,8 @@ spark_quick_start.orchestration.transformers.DVSatelliteIncrementalTargetTransfo
 spark_quick_start.orchestration.transformers.DVSatelliteIncrementalTargetTransformer._stage_index annotation int
 spark_quick_start.orchestration.transformers.DVSatelliteIncrementalTargetTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.DVSatelliteIncrementalTargetTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.transformers.DVSatelliteIncrementalTargetTransformer.data_vault_style declaration 'dv_satellite'
+spark_quick_start.orchestration.transformers.DVSatelliteIncrementalTargetTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.DVSatelliteIncrementalTargetTransformer.target_kinds constant frozenset({'dv_satellite'})
 spark_quick_start.orchestration.transformers.DVSatelliteTargetTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.transformers.DVSatelliteTargetTransformer class()
 spark_quick_start.orchestration.transformers.DVSatelliteTargetTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -924,7 +1063,8 @@ spark_quick_start.orchestration.transformers.DVSatelliteTargetTransformer._spark
 spark_quick_start.orchestration.transformers.DVSatelliteTargetTransformer._stage_index annotation int
 spark_quick_start.orchestration.transformers.DVSatelliteTargetTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.DVSatelliteTargetTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.transformers.DVSatelliteTargetTransformer.data_vault_style declaration 'dv_satellite'
+spark_quick_start.orchestration.transformers.DVSatelliteTargetTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.DVSatelliteTargetTransformer.target_kinds constant frozenset({'dv_satellite'})
 spark_quick_start.orchestration.transformers.DVSatelliteWriterTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.transformers.DVSatelliteWriterTransformer class() -> 'None'
 spark_quick_start.orchestration.transformers.DVSatelliteWriterTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -936,11 +1076,12 @@ spark_quick_start.orchestration.transformers.DVSatelliteWriterTransformer._spark
 spark_quick_start.orchestration.transformers.DVSatelliteWriterTransformer._stage_index annotation int
 spark_quick_start.orchestration.transformers.DVSatelliteWriterTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.DVSatelliteWriterTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.transformers.DVSatelliteWriterTransformer.data_vault_style declaration 'dv_satellite'
 spark_quick_start.orchestration.transformers.DVSatelliteWriterTransformer.hwm_after instance attribute
 spark_quick_start.orchestration.transformers.DVSatelliteWriterTransformer.hwm_before instance attribute
 spark_quick_start.orchestration.transformers.DVSatelliteWriterTransformer.hwm_column instance attribute
 spark_quick_start.orchestration.transformers.DVSatelliteWriterTransformer.inserted instance attribute
+spark_quick_start.orchestration.transformers.DVSatelliteWriterTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.DVSatelliteWriterTransformer.target_kinds constant frozenset({'dv_satellite'})
 spark_quick_start.orchestration.transformers.DVSatelliteWriterTransformer.updated instance attribute
 spark_quick_start.orchestration.transformers.DebugTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.transformers.DebugTransformer class(label: 'str' = '', *, n: 'int' = 20, frames: 'list[str] | None' = None, show_schema: 'bool' = True, truncate: 'int' = 80, enabled: 'bool' = True) -> 'None'
@@ -953,6 +1094,8 @@ spark_quick_start.orchestration.transformers.DebugTransformer._spark annotation 
 spark_quick_start.orchestration.transformers.DebugTransformer._stage_index annotation int
 spark_quick_start.orchestration.transformers.DebugTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.DebugTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
+spark_quick_start.orchestration.transformers.DebugTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.DebugTransformer.target_kinds constant None
 spark_quick_start.orchestration.transformers.HWMProvider bases (typing.Protocol)
 spark_quick_start.orchestration.transformers.HWMProvider class(*args, **kwargs)
 spark_quick_start.orchestration.transformers.HWMProvider protocol runtime_checkable=True
@@ -972,11 +1115,11 @@ spark_quick_start.orchestration.transformers.KeyMergeTransformer.after_run metho
 spark_quick_start.orchestration.transformers.KeyMergeTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
 spark_quick_start.orchestration.transformers.KeyMergeTransformer.check_keys instance attribute
 spark_quick_start.orchestration.transformers.KeyMergeTransformer.inserted instance attribute
-spark_quick_start.orchestration.transformers.KeyMergeTransformer.required_scd_type annotation ClassVar[str]
-spark_quick_start.orchestration.transformers.KeyMergeTransformer.required_scd_type declaration 'landing'
+spark_quick_start.orchestration.transformers.KeyMergeTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.KeyMergeTransformer.target_kinds constant frozenset({'landing'})
 spark_quick_start.orchestration.transformers.KeyMergeTransformer.updated instance attribute
 spark_quick_start.orchestration.transformers.LoadContext bases (builtins.object)
-spark_quick_start.orchestration.transformers.LoadContext class(global_ctx: 'GlobalContext', staging_ctx: 'StagingContext', scd_ctx: 'SCDContext', runtime_ctx: 'RuntimeContext', logging_ctx: 'LoggingContext', hwm_ctx: 'HWMContext | None' = None, dqd_ctx: 'DQDContext | None' = None, extensions_ctx: 'ExtensionsContext' = <factory>, platform_ctx: 'PlatformContext' = <factory>, source_ctx: 'SourceContext | None' = None) -> None
+spark_quick_start.orchestration.transformers.LoadContext class(global_ctx: 'GlobalContext', staging_ctx: 'StagingContext', target_ctx: 'TargetContext', runtime_ctx: 'RuntimeContext', logging_ctx: 'LoggingContext', hwm_ctx: 'HWMContext | None' = None, dqd_ctx: 'DQDContext | None' = None, extensions_ctx: 'ExtensionsContext' = <factory>, platform_ctx: 'PlatformContext' = <factory>, source_ctx: 'SourceContext | None' = None) -> None
 spark_quick_start.orchestration.transformers.LoadContext dataclass frozen=True eq=True order=False
 spark_quick_start.orchestration.transformers.LoadContext.__eq__ method(self, other)
 spark_quick_start.orchestration.transformers.LoadContext.__hash__ method(self)
@@ -989,10 +1132,10 @@ spark_quick_start.orchestration.transformers.LoadContext.hwm_ctx constant None
 spark_quick_start.orchestration.transformers.LoadContext.logging_ctx annotation LoggingContext
 spark_quick_start.orchestration.transformers.LoadContext.platform_ctx annotation PlatformContext
 spark_quick_start.orchestration.transformers.LoadContext.runtime_ctx annotation RuntimeContext
-spark_quick_start.orchestration.transformers.LoadContext.scd_ctx annotation SCDContext
 spark_quick_start.orchestration.transformers.LoadContext.source_ctx annotation SourceContext | None
 spark_quick_start.orchestration.transformers.LoadContext.source_ctx constant None
 spark_quick_start.orchestration.transformers.LoadContext.staging_ctx annotation StagingContext
+spark_quick_start.orchestration.transformers.LoadContext.target_ctx annotation TargetContext
 spark_quick_start.orchestration.transformers.MaterializeFrameTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.transformers.MaterializeFrameTransformer class(frame_key: 'str' = 'target') -> 'None'
 spark_quick_start.orchestration.transformers.MaterializeFrameTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -1005,6 +1148,8 @@ spark_quick_start.orchestration.transformers.MaterializeFrameTransformer._stage_
 spark_quick_start.orchestration.transformers.MaterializeFrameTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.MaterializeFrameTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
 spark_quick_start.orchestration.transformers.MaterializeFrameTransformer.scratch_table method(self, ctx: 'LoadContext', stage_index: 'int') -> 'str | None'
+spark_quick_start.orchestration.transformers.MaterializeFrameTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.MaterializeFrameTransformer.target_kinds constant None
 spark_quick_start.orchestration.transformers.MaterializeTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.transformers.MaterializeTransformer class()
 spark_quick_start.orchestration.transformers.MaterializeTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -1017,6 +1162,8 @@ spark_quick_start.orchestration.transformers.MaterializeTransformer._stage_index
 spark_quick_start.orchestration.transformers.MaterializeTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.MaterializeTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
 spark_quick_start.orchestration.transformers.MaterializeTransformer.scratch_table method(self, ctx: 'LoadContext', stage_index: 'int') -> 'str | None'
+spark_quick_start.orchestration.transformers.MaterializeTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.MaterializeTransformer.target_kinds constant None
 spark_quick_start.orchestration.transformers.MetricsChartTransformer bases (spark_quick_start.orchestration.transformers.AlwaysRunTransformer)
 spark_quick_start.orchestration.transformers.MetricsChartTransformer class()
 spark_quick_start.orchestration.transformers.MetricsChartTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -1028,6 +1175,8 @@ spark_quick_start.orchestration.transformers.MetricsChartTransformer._spark anno
 spark_quick_start.orchestration.transformers.MetricsChartTransformer._stage_index annotation int
 spark_quick_start.orchestration.transformers.MetricsChartTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.MetricsChartTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
+spark_quick_start.orchestration.transformers.MetricsChartTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.MetricsChartTransformer.target_kinds constant None
 spark_quick_start.orchestration.transformers.NativeSCDAppendOnlyTransformer bases (spark_quick_start.orchestration.ProcessTransformer, spark_quick_start.orchestration.transformers.HWMProvider)
 spark_quick_start.orchestration.transformers.NativeSCDAppendOnlyTransformer class() -> 'None'
 spark_quick_start.orchestration.transformers.NativeSCDAppendOnlyTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -1043,7 +1192,8 @@ spark_quick_start.orchestration.transformers.NativeSCDAppendOnlyTransformer.hwm_
 spark_quick_start.orchestration.transformers.NativeSCDAppendOnlyTransformer.hwm_before annotation str | None
 spark_quick_start.orchestration.transformers.NativeSCDAppendOnlyTransformer.hwm_column annotation str | None
 spark_quick_start.orchestration.transformers.NativeSCDAppendOnlyTransformer.inserted instance attribute
-spark_quick_start.orchestration.transformers.NativeSCDAppendOnlyTransformer.scd_style_only declaration True
+spark_quick_start.orchestration.transformers.NativeSCDAppendOnlyTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.NativeSCDAppendOnlyTransformer.target_kinds constant frozenset({'scd1', 'scd2'})
 spark_quick_start.orchestration.transformers.NativeSCDAppendOnlyTransformer.updated instance attribute
 spark_quick_start.orchestration.transformers.NativeSCDMergeTransformer bases (spark_quick_start.orchestration.ProcessTransformer, spark_quick_start.orchestration.transformers.HWMProvider)
 spark_quick_start.orchestration.transformers.NativeSCDMergeTransformer class() -> 'None'
@@ -1060,7 +1210,8 @@ spark_quick_start.orchestration.transformers.NativeSCDMergeTransformer.hwm_after
 spark_quick_start.orchestration.transformers.NativeSCDMergeTransformer.hwm_before annotation str | None
 spark_quick_start.orchestration.transformers.NativeSCDMergeTransformer.hwm_column annotation str | None
 spark_quick_start.orchestration.transformers.NativeSCDMergeTransformer.inserted instance attribute
-spark_quick_start.orchestration.transformers.NativeSCDMergeTransformer.scd_style_only declaration True
+spark_quick_start.orchestration.transformers.NativeSCDMergeTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.NativeSCDMergeTransformer.target_kinds constant frozenset({'scd1', 'scd2'})
 spark_quick_start.orchestration.transformers.NativeSCDMergeTransformer.updated instance attribute
 spark_quick_start.orchestration.transformers.PlanReportTransformer bases (spark_quick_start.orchestration.transformers.AlwaysRunTransformer)
 spark_quick_start.orchestration.transformers.PlanReportTransformer class()
@@ -1073,6 +1224,8 @@ spark_quick_start.orchestration.transformers.PlanReportTransformer._spark annota
 spark_quick_start.orchestration.transformers.PlanReportTransformer._stage_index annotation int
 spark_quick_start.orchestration.transformers.PlanReportTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.PlanReportTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
+spark_quick_start.orchestration.transformers.PlanReportTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.PlanReportTransformer.target_kinds constant None
 spark_quick_start.orchestration.transformers.ProcessTransformer abstract (_run)
 spark_quick_start.orchestration.transformers.ProcessTransformer bases (spark_quick_start.orchestration.transformers.base._TransformerBase)
 spark_quick_start.orchestration.transformers.ProcessTransformer class()
@@ -1085,6 +1238,8 @@ spark_quick_start.orchestration.transformers.ProcessTransformer._spark annotatio
 spark_quick_start.orchestration.transformers.ProcessTransformer._stage_index annotation int
 spark_quick_start.orchestration.transformers.ProcessTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.ProcessTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
+spark_quick_start.orchestration.transformers.ProcessTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.ProcessTransformer.target_kinds constant None
 spark_quick_start.orchestration.transformers.SCDCandidateVersionGuardTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.transformers.SCDCandidateVersionGuardTransformer class(*, sample_n: 'int' = 5) -> 'None'
 spark_quick_start.orchestration.transformers.SCDCandidateVersionGuardTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -1096,7 +1251,8 @@ spark_quick_start.orchestration.transformers.SCDCandidateVersionGuardTransformer
 spark_quick_start.orchestration.transformers.SCDCandidateVersionGuardTransformer._stage_index annotation int
 spark_quick_start.orchestration.transformers.SCDCandidateVersionGuardTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.SCDCandidateVersionGuardTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.transformers.SCDCandidateVersionGuardTransformer.scd_style_only declaration True
+spark_quick_start.orchestration.transformers.SCDCandidateVersionGuardTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.SCDCandidateVersionGuardTransformer.target_kinds constant frozenset({'scd1', 'scd2'})
 spark_quick_start.orchestration.transformers.SCDChangeDetectorTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.transformers.SCDChangeDetectorTransformer class(*, exclude_from_hash: 'Sequence[str] | None' = None, hash_null_token: 'str' = '<NULL>', hash_separator: 'str | None' = None, debug_hash_string_column: 'str | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.SCDChangeDetectorTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -1108,7 +1264,8 @@ spark_quick_start.orchestration.transformers.SCDChangeDetectorTransformer._spark
 spark_quick_start.orchestration.transformers.SCDChangeDetectorTransformer._stage_index annotation int
 spark_quick_start.orchestration.transformers.SCDChangeDetectorTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.SCDChangeDetectorTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.transformers.SCDChangeDetectorTransformer.scd_style_only declaration True
+spark_quick_start.orchestration.transformers.SCDChangeDetectorTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.SCDChangeDetectorTransformer.target_kinds constant frozenset({'scd1', 'scd2'})
 spark_quick_start.orchestration.transformers.SCDGracefulChangeDetectorTransformer bases (spark_quick_start.orchestration.SCDChangeDetectorTransformer)
 spark_quick_start.orchestration.transformers.SCDGracefulChangeDetectorTransformer class(*, exclude_from_hash: 'Sequence[str] | None' = None, hash_null_token: 'str' = '<NULL>', hash_separator: 'str | None' = None, debug_hash_string_column: 'str | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.SCDGracefulChangeDetectorTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -1120,7 +1277,8 @@ spark_quick_start.orchestration.transformers.SCDGracefulChangeDetectorTransforme
 spark_quick_start.orchestration.transformers.SCDGracefulChangeDetectorTransformer._stage_index annotation int
 spark_quick_start.orchestration.transformers.SCDGracefulChangeDetectorTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.SCDGracefulChangeDetectorTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.transformers.SCDGracefulChangeDetectorTransformer.scd_style_only declaration True
+spark_quick_start.orchestration.transformers.SCDGracefulChangeDetectorTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.SCDGracefulChangeDetectorTransformer.target_kinds constant frozenset({'scd1', 'scd2'})
 spark_quick_start.orchestration.transformers.SCDIncrementalTargetTableTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.transformers.SCDIncrementalTargetTableTransformer class(*, broadcast: 'bool' = True) -> 'None'
 spark_quick_start.orchestration.transformers.SCDIncrementalTargetTableTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -1132,7 +1290,8 @@ spark_quick_start.orchestration.transformers.SCDIncrementalTargetTableTransforme
 spark_quick_start.orchestration.transformers.SCDIncrementalTargetTableTransformer._stage_index annotation int
 spark_quick_start.orchestration.transformers.SCDIncrementalTargetTableTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.SCDIncrementalTargetTableTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.transformers.SCDIncrementalTargetTableTransformer.scd_style_only declaration True
+spark_quick_start.orchestration.transformers.SCDIncrementalTargetTableTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.SCDIncrementalTargetTableTransformer.target_kinds constant frozenset({'scd1', 'scd2'})
 spark_quick_start.orchestration.transformers.SCDMetricsProvider bases (typing.Protocol)
 spark_quick_start.orchestration.transformers.SCDMetricsProvider class(*args, **kwargs)
 spark_quick_start.orchestration.transformers.SCDMetricsProvider protocol runtime_checkable=True
@@ -1149,7 +1308,8 @@ spark_quick_start.orchestration.transformers.SCDTargetTableTransformer._spark an
 spark_quick_start.orchestration.transformers.SCDTargetTableTransformer._stage_index annotation int
 spark_quick_start.orchestration.transformers.SCDTargetTableTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.SCDTargetTableTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
-spark_quick_start.orchestration.transformers.SCDTargetTableTransformer.scd_style_only declaration True
+spark_quick_start.orchestration.transformers.SCDTargetTableTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.SCDTargetTableTransformer.target_kinds constant frozenset({'scd1', 'scd2'})
 spark_quick_start.orchestration.transformers.SourceMetricsProvider bases (typing.Protocol)
 spark_quick_start.orchestration.transformers.SourceMetricsProvider class(*args, **kwargs)
 spark_quick_start.orchestration.transformers.SourceMetricsProvider protocol runtime_checkable=True
@@ -1169,6 +1329,8 @@ spark_quick_start.orchestration.transformers.SourceTransformer.before_run method
 spark_quick_start.orchestration.transformers.SourceTransformer.produce method(self, ctx: 'LoadContext') -> 'PipelineState'
 spark_quick_start.orchestration.transformers.SourceTransformer.source_kind annotation ClassVar[str | None]
 spark_quick_start.orchestration.transformers.SourceTransformer.source_kind declaration None
+spark_quick_start.orchestration.transformers.SourceTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.SourceTransformer.target_kinds constant None
 spark_quick_start.orchestration.transformers.StagedKeyGuardTransformer bases (spark_quick_start.orchestration.ProcessTransformer)
 spark_quick_start.orchestration.transformers.StagedKeyGuardTransformer class(*, sample_n: 'int' = 5) -> 'None'
 spark_quick_start.orchestration.transformers.StagedKeyGuardTransformer.__call__ method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'PipelineState'
@@ -1180,6 +1342,8 @@ spark_quick_start.orchestration.transformers.StagedKeyGuardTransformer._spark an
 spark_quick_start.orchestration.transformers.StagedKeyGuardTransformer._stage_index annotation int
 spark_quick_start.orchestration.transformers.StagedKeyGuardTransformer.after_run method(self, state: 'PipelineState', ctx: 'LoadContext', *, extra_metrics: 'dict[str, Any] | None' = None) -> 'None'
 spark_quick_start.orchestration.transformers.StagedKeyGuardTransformer.before_run method(self, state: 'PipelineState', ctx: 'LoadContext') -> 'None'
+spark_quick_start.orchestration.transformers.StagedKeyGuardTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.StagedKeyGuardTransformer.target_kinds constant None
 spark_quick_start.orchestration.transformers.StagingTransformer bases (spark_quick_start.orchestration.SourceTransformer)
 spark_quick_start.orchestration.transformers.StagingTransformer class() -> 'None'
 spark_quick_start.orchestration.transformers.StagingTransformer._adapter annotation PlatformAdapter | None
@@ -1198,7 +1362,9 @@ spark_quick_start.orchestration.transformers.StagingTransformer.source_count ins
 spark_quick_start.orchestration.transformers.StagingTransformer.source_kind annotation ClassVar[str | None]
 spark_quick_start.orchestration.transformers.StagingTransformer.source_kind declaration None
 spark_quick_start.orchestration.transformers.StagingTransformer.target_count instance attribute
-spark_quick_start.spark_load_orchestration.create_staging_main_function function(create_staging_dataframe_fn: 'Callable', adapter: 'PlatformAdapter | None' = None, log_init_fn: 'Callable | None' = None, get_logs_fn: 'Callable | None' = None, spark: 'Any | None' = None) -> 'Callable[[str], ExecutionResult]'
+spark_quick_start.orchestration.transformers.StagingTransformer.target_kinds annotation ClassVar[frozenset[str] | None]
+spark_quick_start.orchestration.transformers.StagingTransformer.target_kinds constant None
+spark_quick_start.spark_load_orchestration.create_staging_main_function function(create_staging_dataframe_fn: 'Callable', adapter: 'PlatformAdapter | None' = None, log_init_fn: 'Callable | None' = None, get_logs_fn: 'Callable | None' = None, spark: 'Any | None' = None) -> 'StagingMain'
 spark_quick_start.spark_logging.CapturingPersistenceAdapter bases (spark_quick_start.spark_logging.LogPersistenceAdapter)
 spark_quick_start.spark_logging.CapturingPersistenceAdapter class() -> 'None'
 spark_quick_start.spark_logging.CapturingPersistenceAdapter.copies instance attribute

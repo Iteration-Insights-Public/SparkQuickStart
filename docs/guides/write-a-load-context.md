@@ -29,12 +29,13 @@ every platform; only the paths in it differ.
    `nb_name`. They run one by one unless `runtime_context.parallel_execution_enabled` is `1`;
    `max_parallel_staging` then caps how many run at once.
 
-3. **Choose how changes are written** in `scd_context`. `scd_type` is `"scd2"` by default, which
-   keeps every version; `"scd1"` overwrites a changed row and flags a deleted one, keeping its columns. `load_type` is `"Incremental"` by
+3. **Choose how changes are written** in `target_context`. `kind` is required and has no
+   default: `"scd2"` keeps every version; `"scd1"` overwrites a changed row and flags a deleted one, keeping its columns. `load_type` is `"Incremental"` by
    default; `"Full"` also treats target rows missing from the source as deleted, so use it only
-   when every run stages the whole entity. Both values are case-sensitive. A source that marks
+   when every run stages the whole entity. Both values are case-sensitive. The keys that belong to the kind, such as `version_column` or
+   `hash_separator`, go under `properties`; `business_key_column` and `load_type` stay at the top. A source that marks
    deleted rows stages `scdDeletedFlag`, or names its own column in
-   `source_deleted_flag_column`; see [Run your first load](run-your-first-load.md), step 3.
+   `properties.source_deleted_flag_column`; see [Run your first load](run-your-first-load.md), step 3.
 
 4. **Identify the run** in `runtime_context`: `correlation_id`, `pipeline_name` and
    `application_name`, usually passed in by the pipeline that calls the load.
@@ -65,10 +66,11 @@ every platform; only the paths in it differ.
      "staging_context": {
        "stages": [{"nb_name": "NB_Stage_Customer_EU"}, {"nb_name": "NB_Stage_Customer_US"}]
      },
-     "scd_context": {
+     "target_context": {
+       "kind": "scd2",
        "business_key_column": "customer_id",
-       "scd_type": "scd2",
-       "load_type": "Incremental"
+       "load_type": "Incremental",
+       "properties": {}
      },
      "runtime_context": {
        "correlation_id": "customer-2026-09-29",
@@ -113,12 +115,12 @@ Each check stops at the first problem; fix it and run step 6 again. The
 [load-context reference](../reference/load-context.md) says which checks `parse` makes and which
 `validate_all` makes.
 
-**`SCDContext requires 'business_key_column'`, from `parse`.** `scd_context` has no business key
+**`target_context requires 'business_key_column'`, from `parse`.** `target_context` has no business key
 (step 3).
 
-**`scd_context.scd_type is 'SCD2'; must be one of ['dv_hub', 'dv_link', 'dv_satellite', 'scd1', 'scd2']. Note the comparison is case-sensitive.`, from `validate_all`.** The value is
-case-sensitive; write it in lower case. `load_type` is checked the same way, as `Incremental` or
-`Full`.
+**`target_context.kind 'SCD2' is not one of scd1, scd2, dv_hub, dv_satellite, dv_link, landing.`, from `parse`.** The value is
+case-sensitive; write it in lower case. A missing `kind` is refused as `target_context.kind is required: one of ...`.
+`load_type` is case-sensitive too, as `Incremental` or `Full`; `validate_all` refuses another value.
 
 **`GlobalContext: 'parallel_execution_enabled' has moved to runtime_context`, from `parse`.** Move
 the field into `runtime_context` (step 4).

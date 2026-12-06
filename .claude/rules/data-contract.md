@@ -23,7 +23,7 @@ Transformers pass data to each other through five channels, each a contract:
    `_drop_internal()`, and by yours. User-chosen names: no single-definition rule.
 4. **`PipelineState.hash_separator`** — the hash's separator: written by the detector
    (`with_hash_separator`), read by the `NativeSCD*` writers to seal, and yours; `None`
-   falls back to `scd_context.hash_separator`. A field: no single-definition rule.
+   falls back to `target_context.properties.hash_separator`. A field: no single-definition rule.
 5. **`PipelineState.cached`** — frames a Materialize step persisted (`with_cached`); a
    step that fails after caching releases its own. A field: no single-definition rule.
 

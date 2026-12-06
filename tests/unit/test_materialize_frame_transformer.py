@@ -27,8 +27,8 @@ from spark_quick_start.orchestration.models import (
     GlobalContext,
     LoggingContext,
     RuntimeContext,
-    SCDContext,
     StagingContext,
+    TargetContext,
 )
 from spark_quick_start.orchestration.transformers.base import LoadContext, ProcessTransformer
 from spark_quick_start.orchestration.transformers.materialize import MaterializeFrameTransformer
@@ -41,7 +41,7 @@ def _ctx(staging_table_path: str = "/staging/Entity") -> LoadContext:
                                    "target_table_path": "/t",
                                    "staging_table_path": staging_table_path}),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({"business_key_column": "id"}),
+        target_ctx=TargetContext({'kind': 'scd2', 'business_key_column': 'id', 'properties': {}}),
         runtime_ctx=RuntimeContext({"correlation_id": "c1", "pipeline_name": "p", "application_name": "a"}),
         logging_ctx=LoggingContext({}),
     )
@@ -138,7 +138,7 @@ def test_primary_df_unchanged():
 def _strategy_ctx(strategy: str, *, serverless: bool = False) -> LoadContext:
     base = _ctx()
     return LoadContext(
-        global_ctx=base.global_ctx, staging_ctx=base.staging_ctx, scd_ctx=base.scd_ctx,
+        global_ctx=base.global_ctx, staging_ctx=base.staging_ctx, target_ctx=base.target_ctx,
         runtime_ctx=RuntimeContext({
             "correlation_id": "c1", "pipeline_name": "p", "application_name": "a",
             "materialize_strategy": strategy, "serverless": serverless,
@@ -199,6 +199,4 @@ def test_scratch_table_is_none_under_the_cache_strategy_and_named_otherwise():
     """F240: what LoadOrchestrator drops at the end of the run, for the position it is given."""
     t = MaterializeFrameTransformer()
     assert t.scratch_table(_ctx(staging_table_path="/staging/E"), 4) == "/staging/E_ent_1_4_materialize_target"
-    cached = _ctx(staging_table_path="/staging/E")
-    cached.runtime_ctx.materialize_strategy = "cache"
-    assert t.scratch_table(cached, 4) is None
+    assert t.scratch_table(_strategy_ctx("cache"), 4) is None

@@ -27,21 +27,21 @@ from spark_quick_start.orchestration.models import (
     GlobalContext,
     LoggingContext,
     RuntimeContext,
-    SCDContext,
     StagingContext,
+    TargetContext,
 )
 from spark_quick_start.orchestration.transformers.base import LoadContext, ProcessTransformer
 from spark_quick_start.orchestration.transformers.materialize import MaterializeTransformer
 from spark_quick_start.orchestration.transformers.state import PipelineState
 
 
-def _ctx(staging_table_path: str = "/staging/Entity") -> LoadContext:
+def _ctx(staging_table_path: str = "/staging/Entity", load_id: str = "ent_1") -> LoadContext:
     return LoadContext(
-        global_ctx=GlobalContext({"id": "ent_1", "entity_name": "E", "source_system": "S",
+        global_ctx=GlobalContext({"id": load_id, "entity_name": "E", "source_system": "S",
                                    "target_table_path": "/t",
                                    "staging_table_path": staging_table_path}),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({"business_key_column": "id"}),
+        target_ctx=TargetContext({'kind': 'scd2', 'business_key_column': 'id', 'properties': {}}),
         runtime_ctx=RuntimeContext({"correlation_id": "c1", "pipeline_name": "p", "application_name": "a"}),
         logging_ctx=LoggingContext({}),
     )
@@ -80,8 +80,7 @@ def test_two_loads_sharing_a_staging_path_get_different_scratch_tables():
     """`id` is what keeps them apart (F129)."""
     paths = []
     for load_id in ("customer_a", "customer_b"):
-        ctx = _ctx(staging_table_path="/staging/shared")
-        ctx.global_ctx.id = load_id
+        ctx = _ctx(staging_table_path="/staging/shared", load_id=load_id)
         t = MaterializeTransformer()
         t._spark = MagicMock()
         t._adapter = MockPlatformAdapter(delta_read_result=MagicMock())
@@ -98,15 +97,13 @@ def test_ids_differing_only_in_case_give_the_same_scratch_name():
 
     names = []
     for load_id in ("Cust_A", "cust_a"):
-        ctx = _ctx(staging_table_path="/staging/shared")
-        ctx.global_ctx.id = load_id
+        ctx = _ctx(staging_table_path="/staging/shared", load_id=load_id)
         names.append(scratch_table_name(ctx, 0, "materialize"))
     assert names == ["/staging/shared_cust_a_0_materialize"] * 2
 
 
 def test_a_context_without_an_id_is_refused_rather_than_named_without_it():
-    ctx = _ctx()
-    ctx.global_ctx.id = ""
+    ctx = _ctx(load_id="")
     t = MaterializeTransformer()
     t._spark = MagicMock()
     t._adapter = MockPlatformAdapter(delta_read_result=MagicMock())
@@ -220,7 +217,7 @@ def test_raises_clearly_when_used_outside_a_pipeline_run():
 def _strategy_ctx(strategy: str, *, serverless: bool = False) -> LoadContext:
     base = _ctx()
     return LoadContext(
-        global_ctx=base.global_ctx, staging_ctx=base.staging_ctx, scd_ctx=base.scd_ctx,
+        global_ctx=base.global_ctx, staging_ctx=base.staging_ctx, target_ctx=base.target_ctx,
         runtime_ctx=RuntimeContext({
             "correlation_id": "c1", "pipeline_name": "p", "application_name": "a",
             "materialize_strategy": strategy, "serverless": serverless,

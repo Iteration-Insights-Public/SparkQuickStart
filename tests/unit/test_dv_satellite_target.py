@@ -14,12 +14,13 @@ import pytest
 
 from conftest import is_serverless_session
 from spark_quick_start.adapters.platform_adapter import MockPlatformAdapter
+from spark_quick_start.orchestration.context_migration import migrate_scd_context
 from spark_quick_start.orchestration.models import (
     GlobalContext,
     LoggingContext,
     RuntimeContext,
-    SCDContext,
     StagingContext,
+    TargetContext,
 )
 from spark_quick_start.orchestration.transformers import (
     DVSatelliteIncrementalTargetTransformer,
@@ -37,7 +38,7 @@ def _ctx(style="dv_satellite", load_type="Incremental") -> LoadContext:
         global_ctx=GlobalContext({"id": "ent_1", "entity_name": "Customer", "source_system": "CRM",
                                   "target_table_path": "/vault/customer_crm_s", "staging_table_path": "/s"}),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({"business_key_column": "HashKey", "scd_type": style, "load_type": load_type}),
+        target_ctx=TargetContext(migrate_scd_context({"business_key_column": "HashKey", "scd_type": style, "load_type": load_type})),
         runtime_ctx=RuntimeContext({"correlation_id": "c", "pipeline_name": "p", "application_name": "a",
                                     "capture_partitions": False, "serverless": is_serverless_session()}),
         logging_ctx=LoggingContext({}),
@@ -154,4 +155,4 @@ def test_a_row_without_a_load_ts_never_wins_over_one_with_it(spark):
 def test_the_two_target_steps_are_siblings_not_parent_and_child():
     """api-and-typing, composition over inheritance: the shared read is a function."""
     assert not issubclass(DVSatelliteIncrementalTargetTransformer, DVSatelliteTargetTransformer)
-    assert DVSatelliteIncrementalTargetTransformer.data_vault_style == "dv_satellite"
+    assert DVSatelliteIncrementalTargetTransformer.target_kinds == frozenset({"dv_satellite"})

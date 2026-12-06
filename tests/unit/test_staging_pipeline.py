@@ -53,7 +53,7 @@ def _make_ctx(nb_names=None, parallel=0, max_parallel=None) -> LoadContextManage
             "staging_table_path": "/s",
         },
         "staging_context": {"stages": stages},
-        "scd_context": {"business_key_column": "id"},
+        "target_context": {'kind': 'scd2', 'business_key_column': 'id', 'properties': {}},
         "runtime_context": {
             "correlation_id": "c",
             "pipeline_name": "P",
@@ -135,7 +135,7 @@ def _make_stage_context_str() -> str:
             "data_engineering_lakehouse_path": "/tmp/engineering",
         },
         "extensions_context": {"acme.test": {"region": "EU"}},
-        "scd_context": {"business_key_column": "id"},
+        "target_context": {'kind': 'scd2', 'business_key_column': 'id', 'properties': {}},
         "staging_context": {"filter_date": "2024-01-01"},
         "logging_context": {
             "logging_level": "INFO",

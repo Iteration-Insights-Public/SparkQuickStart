@@ -19,6 +19,7 @@ from spark_quick_start.orchestration import (
     SCDChangeDetectorTransformer,
     SCDTargetTableTransformer,
 )
+from spark_quick_start.orchestration.context_migration import migrate_scd_context
 
 
 @pytest.fixture(autouse=True)
@@ -43,7 +44,7 @@ def _context(root, hwm_value):
     return json.dumps({
         "global_context": {"id": "ent_1", "entity_name": "Customer", "source_system": "CRM",
                            "target_table_path": f"{root}/silver/customer", "staging_table_path": f"{root}/unused"},
-        "scd_context": {"business_key_column": "customer_id", **_RENAMED},
+        "target_context": migrate_scd_context({"business_key_column": "customer_id", **_RENAMED}),
         "runtime_context": {"correlation_id": "dqd-1", "pipeline_name": "customer", "application_name": "crm"},
         "logging_context": {"logging_level": "INFO", "log_file_name": "customer", "log_file_dir": f"{root}/logs"},
         "hwm_context": {"hwm_column_name": "MODIFIED_TS", **({"hwm_value": hwm_value} if hwm_value else {})},
@@ -77,6 +78,7 @@ def test_a_dqd_load_with_renamed_scd_columns_runs_twice(spark, tmp_path):
     assert first.metrics["inserted_count"] == 2
     assert first.metrics["source_count"] == 2  # F144: the rows the DQD passed on, the test row filtered out
     assert first.metrics["hwm_value_after"] == "2026-09-02 10:00:00"
+    assert first.metrics["hwm_column"] == "MODIFIED_TS"  # F252: the column the value is of
 
     write_source([(1, "Ada", "King", "ok", "2026-09-03 10:00:00"),
                   (2, "Grace", "Hopper", "ok", "2026-09-02 10:00:00"),

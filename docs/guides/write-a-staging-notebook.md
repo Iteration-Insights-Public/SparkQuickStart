@@ -56,8 +56,10 @@ only how it receives its argument and ends differs, as
    }
    ```
 
-   **What the notebook receives.** `main` is given one JSON string, `stage_context_str`, with
-   a section for each part of the load context a notebook may need:
+   **What the notebook receives.** From a pipeline, `main` is given one JSON string,
+   `stage_context_str`, that the load builds for this stage, with a section for each part of the
+   load context a notebook may need. Run by hand, it may be given the load-entity JSON itself;
+   see "Run it by hand" below. Either way the function gets the same arguments:
 
    | Section | Holds |
    |---|---|
@@ -65,7 +67,8 @@ only how it receives its argument and ends differs, as
    | `staging_context` | the `staging_context` key of this stage's entry in `staging_context.stages`, `{}` when it has none |
    | `extensions_context` | the load's `extensions_context`, whole, `{}` when it has none |
    | `platform_context` | `data_storage_lakehouse_path` and `data_engineering_lakehouse_path`, set by the library |
-   | `runtime_context`, `scd_context`, `logging_context` | the load's run identity, SCD column names and logging settings |
+   | `runtime_context`, `logging_context` | the load's run identity and logging settings |
+   | `target_context` | `kind`; `business_key_column`, `source_system_column` and `correlation_id_column`; and under `properties`, `current_flag_column` for `scd1` and `scd2` and `deleted_flag_column` for those and the Data Vault kinds. A flag column is never sent for a kind that does not write it |
    | `hwm_context` | the load's watermark, only when the load has one |
 
    Your own data goes in the load context's `extensions_context`, not in `global_context`,
@@ -90,7 +93,7 @@ only how it receives its argument and ends differs, as
    ```
 
 3. **Wrap the function.** `create_staging_main_function` returns `main`, which takes the notebook's
-   one argument, `stage_context_str`. `main` clears this stage's staging table, writes the rows
+   one argument, `stage_context_str`: the load's payload, or the load-entity JSON. `main` clears this stage's staging table, writes the rows
    there with a `NotebookName` column added, and returns an `ExecutionResult` whose
    `source_count` and `target_count` are the rows written, read from the write itself. A failure
    in your function comes back as a result with `status` `"error"`, and last run's table is left as
@@ -126,15 +129,60 @@ result = main(stage_context_str)
 print(result.status, result.metrics["source_count"])
 ```
 
+## Run it by hand
+
+To develop or debug the function, run the notebook yourself with the load-entity JSON exactly as
+the pipeline stores it. The preview below writes nothing, and a pipeline run skips it: from a
+pipeline the notebook gets the load's payload, and `main.preview` returns `None`.
+
+1. **Paste the load-entity JSON as `stage_context_str`**, in the cell a pipeline would set.
+2. **Preview the function's rows.** `main.preview` picks the stage whose `nb_name` is this
+   notebook's name, validates the whole load context as the load would, replaces the two
+   placeholders with the paths you give, and returns the function's DataFrame without dropping or
+   writing the staging table. It passes the function the arguments a pipeline run does. Its
+   `storage_path` is the `data_storage_path` you pass, `""` if you leave it out, so pass it whenever
+   your function builds paths from `storage_path`, even if the JSON holds resolved paths. From a
+   pipeline it returns `None` without calling your function, so the line may stay in the notebook.
+
+   ```python
+   staged = main.preview(
+       stage_context_str,
+       data_storage_path="abfss://data@onelake.dfs.fabric.microsoft.com/Storage.Lakehouse",
+       data_eng_path="abfss://data@onelake.dfs.fabric.microsoft.com/Engineering.Lakehouse",
+   )
+   ```
+
+   `main` is the one step 3 above built ("Wrap the function"), with its adapter: on Databricks `DatabricksAdapter()`, locally
+   `LocalAdapter(current_notebook_name=...)`. Pass `stage_name=` when the notebook's name is not the
+   stage's `nb_name`, as in a copy you renamed. Inspect `staged` with `staged.show()`, which reads
+   the source; leave that out of a notebook a pipeline runs. `staging_phase(...)` and `phase.call(fn)`
+   do the same in two steps, when you want the phase itself.
+
+Running `main(stage_context_str, data_storage_path=..., data_eng_path=...)` by hand does what a
+pipeline run does: it drops and rewrites the stage's table, `<staging_table_path>__<nb_name>`.
+Every parameter is on the [staging phase reference](../reference/staging-phase.md).
+
 ## When it goes wrong
 
 **The load's result says a staging notebook failed.** Read that notebook's own result: its
 `error_details` hold the exception your function raised.
 
-**`storage_path` is empty.** The load was run without `data_storage_path`.
+**`storage_path` is empty.** The load was run without `data_storage_path`; or, run by hand,
+`main.preview` (or `staging_phase`) was given no `data_storage_path`.
+
+**`staging_phase: notebook 'X' is not a stage of this load; its stages are [...]`.** The platform
+reports the notebook as `X`, and no stage has that `nb_name`. Run the notebook the stage names, or
+pass `stage_name=`.
+
+**`staging_phase: the platform reports no notebook name`.** The adapter cannot read the name, as
+`LocalAdapter()` without `current_notebook_name` cannot. Pass `stage_name=`.
+
+**`the load context holds the placeholder {DataStorageLakehouse} and no data_storage_path was
+given`.** Pass the path, or write the resolved path into the JSON.
 
 ## See also
 
 - [Run your first load](run-your-first-load.md): the platform plumbing and a whole load.
 - [Run incremental loads](run-incremental-loads.md): filtering by the watermark in `hwm_context`.
 - [Logging reference](../reference/logging.md): `init_logs` and the log it returns.
+- [Staging phase reference](../reference/staging-phase.md): `staging_phase`, `StagingPhaseContext` and `StagingMain`, with `main.preview`.

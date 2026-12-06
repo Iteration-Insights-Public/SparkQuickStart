@@ -11,12 +11,13 @@ import pytest
 
 from conftest import is_serverless_session
 from spark_quick_start.adapters.platform_adapter import MockPlatformAdapter
+from spark_quick_start.orchestration.context_migration import migrate_scd_context
 from spark_quick_start.orchestration.models import (
     GlobalContext,
     LoggingContext,
     RuntimeContext,
-    SCDContext,
     StagingContext,
+    TargetContext,
 )
 from spark_quick_start.orchestration.transformers import (
     DVHubTargetTransformer,
@@ -35,7 +36,7 @@ def _ctx(style="dv_hub", **scd) -> LoadContext:
                                   "target_table_path": "/vault/customer_h", "staging_table_path": "/s",
                                   "load_timestamp": _T0.isoformat()}),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({"business_key_column": "HashKey", "scd_type": style, **scd}),
+        target_ctx=TargetContext(migrate_scd_context({"business_key_column": "HashKey", "scd_type": style, **scd})),
         runtime_ctx=RuntimeContext({"correlation_id": "run-1", "pipeline_name": "p", "application_name": "a",
                                     "pipeline_run_id": "adf-7", "capture_partitions": False,
                                     "serverless": is_serverless_session()}),

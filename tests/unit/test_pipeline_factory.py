@@ -143,7 +143,7 @@ def test_dv_satellite_pipeline_picks_the_target_step_by_load_type():
     assert type(incremental_step._transformer) is DVSatelliteIncrementalTargetTransformer
     for load_type, runs_full in (("Full", True), ("Incremental", False)):
         ctx = MagicMock()
-        ctx.scd_ctx.load_type = load_type
+        ctx.target_ctx.load_type = load_type
         assert full_step._predicate(ctx) is runs_full and incremental_step._predicate(ctx) is not runs_full
     assert [type(s) for s in steps[4:]] == [DVSatelliteChangeDetectorTransformer, DVSatelliteWriterTransformer]
     assert not any(isinstance(s, CandidateGuardTransformer) for s in steps)

@@ -1,11 +1,12 @@
 from spark_quick_start.orchestration.column_policy import ColumnNamingPolicy
-from spark_quick_start.orchestration.models import SCDContext
+from spark_quick_start.orchestration.context_migration import migrate_scd_context
+from spark_quick_start.orchestration.models import TargetContext
 
 _BASE = {"business_key_column": "entityKey"}
 
 
 def test_default_policy_applied_when_no_policy_given():
-    ctx = SCDContext(_BASE)
+    ctx = TargetContext(migrate_scd_context(_BASE))
     assert ctx.row_key_column == "scdRowKey"
     assert ctx.hash_column == "scdHash"
     assert ctx.version_column == "scdVersion"
@@ -29,7 +30,7 @@ def test_custom_policy_applied():
         source_system_column="sourceSystem",
         correlation_id_column="correlationId",
     )
-    ctx = SCDContext(_BASE, policy=policy)
+    ctx = TargetContext(migrate_scd_context(_BASE), policy=policy)
     assert ctx.row_key_column == "natKey"
     assert ctx.hash_column == "natHash"
     assert ctx.version_column == "natVersion"
@@ -54,28 +55,32 @@ def test_per_column_json_override_takes_precedence_over_policy():
         correlation_id_column="correlationId",
     )
     data = {**_BASE, "hash_column": "myHash"}
-    ctx = SCDContext(data, policy=policy)
+    ctx = TargetContext(migrate_scd_context(data), policy=policy)
     assert ctx.hash_column == "myHash"        # JSON override wins
     assert ctx.row_key_column == "natKey"     # rest comes from policy
     assert ctx.version_column == "natVersion"
 
 
 def test_no_policy_no_json_override_uses_scd_defaults():
-    ctx = SCDContext(_BASE)
+    ctx = TargetContext(migrate_scd_context(_BASE))
     assert ctx.hash_column == "scdHash"
     assert ctx.row_key_column == "scdRowKey"
 
 
 def test_source_deleted_flag_column_defaults_to_none():
-    ctx = SCDContext({"business_key_column": "id"})
+    ctx = TargetContext({'kind': 'scd2', 'business_key_column': 'id', 'properties': {}})
     assert ctx.source_deleted_flag_column is None
 
 
 def test_source_deleted_flag_column_set_from_json():
-    ctx = SCDContext({"business_key_column": "id", "source_deleted_flag_column": "is_deleted"})
+    ctx = TargetContext({'kind': 'scd2',
+                      'business_key_column': 'id',
+                      'properties': {'source_deleted_flag_column': 'is_deleted'}})
     assert ctx.source_deleted_flag_column == "is_deleted"
 
 
 def test_source_deleted_flag_column_empty_string_becomes_none():
-    ctx = SCDContext({"business_key_column": "id", "source_deleted_flag_column": ""})
+    ctx = TargetContext({'kind': 'scd2',
+                      'business_key_column': 'id',
+                      'properties': {'source_deleted_flag_column': ''}})
     assert ctx.source_deleted_flag_column is None

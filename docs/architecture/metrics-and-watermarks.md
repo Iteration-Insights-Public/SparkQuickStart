@@ -49,7 +49,10 @@ as an empty source.
 
 The watermark is the value the next incremental load starts from. When the load context has an
 `hwm_context`, the orchestrator takes it from the first `HWMProvider` that reports for its
-`hwm_column_name`, whatever it found (F138). Otherwise, or when no step reports for that column, it
+`hwm_column_name`, whatever it found (F138), and from no other step: a writer's watermark is a load
+time, another column's value, which fed back as `hwm_value` would skip older source rows. When no
+step reports for that column, it reads the target's latest `target_hwm_column` over this load's
+source system, or holds `hwm_value` when the target lacks it (F252). Without an `hwm_context`, it
 takes it from the first step, in pipeline order, that is an `HWMProvider` whose `hwm_after` is not
 `None`; `hwm_after` only selects the watermark, it does not prove that a step ran (F117). The counts are harvested separately, from the first
 `SCDMetricsProvider` whose `inserted` and `updated` are not `None`: a provider declares them `None`
@@ -58,17 +61,25 @@ watermark read failed is still counted. Wrappers are unwrapped first.
 
 ```mermaid
 flowchart TD
-    OWN{"hwm_context set, and a step<br/>reports for hwm_column_name?"}
+    HWM{"hwm_context set?"}
+    OWN{"a step reports<br/>for hwm_column_name?"}
+    STG["that step: StagingTransformer, DQDTransformer or your own<br/>previous: hwm_value<br/>new: max of hwm_column_name over the rows read"]
+    TCOL{"the target holds target_hwm_column<br/>for this source system?"}
+    TMAX["max of target_hwm_column over this source system's rows<br/>same value before and after"]
+    HELD["hwm_value, held, with a warning"]
     SCAN{"the first step in pipeline order<br/>whose hwm_after is not None"}
-    STG["StagingTransformer or DQDTransformer, with hwm_context<br/>previous: hwm_value<br/>new: max of hwm_column_name over the rows read"]
-    W["the writer, NativeSCDMergeTransformer or the append-only variant<br/>max of the effective-from column<br/>before and after the write"]
+    W["an SCD writer<br/>max of the effective-from column<br/>before and after the write"]
     DV["a Data Vault writer<br/>this run's load timestamp as after<br/>no before, no read"]
     FALL{"target table exists?"}
     TGT["max of the effective-from column,<br/>or load_ts_column under a Data Vault style<br/>same value before and after"]
     NONE["hwm_value_before and after None"]
 
+    HWM -->|"yes"| OWN
     OWN -->|"yes, even with nothing found"| STG
-    OWN -->|"no"| SCAN
+    OWN -->|"no"| TCOL
+    TCOL -->|"yes"| TMAX
+    TCOL -->|"no, or the read fails"| HELD
+    HWM -->|"no"| SCAN
     SCAN -->|"an SCD writer"| W
     SCAN -->|"a Data Vault writer"| DV
     SCAN -->|"no step has one"| FALL
@@ -76,10 +87,13 @@ flowchart TD
     FALL -->|"no, or the read fails"| NONE
 ```
 
-Read it as: with a load-context `hwm_context`, the staging or DQD source that reports for its
-column owns the watermark, even when it found none; otherwise the writer's is used, read from the table by an
-SCD writer and stated without a read by a Data Vault one; and when no step has one, as on an early exit or when the writer's reads failed,
-the orchestrator reads the target itself, one existence check and one full-table aggregation.
+Read it as: the two branches part at the root. With a load-context `hwm_context`, the watermark
+is always a value of `hwm_column_name`: the step that reports for it owns it, even when it found
+none; with no such step, the orchestrator reads the target's `target_hwm_column` over this load's
+source system, or holds `hwm_value`. A writer is never asked. Without one, the writer's is used,
+read from the table by an SCD writer and stated without a read by a Data Vault one; and when no
+step has one, as on an early exit or when the writer's reads failed, the orchestrator reads the
+target itself, one existence check and one full-table aggregation.
 `""` means a table that exists and is empty.
 
 Whichever step is chosen, one rule applies last: the watermark moves past the batch only when a

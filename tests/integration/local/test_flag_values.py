@@ -16,6 +16,7 @@ from pyspark.sql import functions as F
 
 from spark_quick_start.adapters.local_adapter import LocalAdapter
 from spark_quick_start.orchestration import default_pipeline
+from spark_quick_start.orchestration.context_migration import migrate_scd_context
 from spark_quick_start.orchestration.staging_pipeline import create_staging_main_function
 
 _VOCAB = {"current_flag_value": "1", "inactive_flag_value": "0", "deleted_flag_value": "D",
@@ -48,7 +49,7 @@ def _context(root, run, scd_type, **scd):
                 {"name": "is_deleted", "type": "string", "nullable": True, "metadata": {}}]},
         },
         "staging_context": {"stages": [{"nb_name": "NB_Stage_Customer"}]},
-        "scd_context": {"business_key_column": "customer_id", "scd_type": scd_type, **scd},
+        "target_context": migrate_scd_context({"business_key_column": "customer_id", "scd_type": scd_type, **scd}),
         "runtime_context": {"correlation_id": f"run-{run}", "pipeline_name": "customer", "application_name": "crm"},
         "logging_context": {"logging_level": "INFO", "log_file_name": "customer", "log_file_dir": f"{root}/logs"},
     })

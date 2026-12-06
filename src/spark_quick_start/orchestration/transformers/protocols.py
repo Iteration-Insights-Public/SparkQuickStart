@@ -22,8 +22,11 @@ class HWMProvider(Protocol):
     completes. When the load context has an ``hwm_context``, the first one
     whose ``hwm_column`` equals ``hwm_context.hwm_column_name`` owns the
     watermark and wins whatever it found, even ``hwm_after`` None (a first run
-    that staged nothing, F138). Otherwise, or when none reports for that
-    column, it uses the first one whose ``hwm_after`` is not None.
+    that staged nothing, F138); no other provider is used, so one reporting
+    another column, such as a writer's load time, is ignored. When none
+    reports for that column, the watermark is the target's latest
+    ``hwm_context.target_hwm_column`` or ``hwm_value`` held (F252). Without
+    ``hwm_context``, it uses the first one whose ``hwm_after`` is not None.
 
     When the pipeline halted, or a registered ``SCDMetricsProvider`` did not run, the
     orchestrator reports ``hwm_before`` as the watermark after (F232). So a source that owns the
@@ -36,9 +39,8 @@ class HWMProvider(Protocol):
     merge transformers, so a source's watermark wins when both provide a value.
 
     A transformer wrapped in ``ConditionalTransformer``/``.add_if()`` or
-    ``ConditionalSourceTransformer``/``.set_source()`` is unwrapped before this
-    scan runs, so an HWMProvider chosen conditionally is still found — see
-    LoadOrchestrator.run()'s ``_unwrap`` helper.
+    ``ConditionalSourceTransformer``/``.set_source()``, at any depth, is found by this
+    scan when it ran — see ``transformers/steps.py``'s ``active_leaves`` (F247).
 
     Example::
 
@@ -69,8 +71,8 @@ class SourceMetricsProvider(Protocol):
     ran" ambiguity to resolve here, since a pipeline has exactly one active
     source (StagingTransformer or DQDTransformer, possibly picked at
     runtime via ``.set_source()``/``ConditionalSourceTransformer``, which
-    ``LoadOrchestrator.run()``'s ``_unwrap`` helper already resolves to the
-    one actually selected).
+    ``transformers/steps.py``'s ``active_leaves`` resolves to the one actually
+    selected).
 
     ``source_count``/``target_count`` may legitimately be ``None`` — that
     means "not computed" (e.g. DQDTransformer without ``hwm_context``), not

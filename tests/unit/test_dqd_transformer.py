@@ -13,6 +13,7 @@ from spark_quick_start.adapters import MockPlatformAdapter
 from spark_quick_start.adapters.platform_adapter import PlatformAdapter
 from spark_quick_start.orchestration import DQDTransformer
 from spark_quick_start.orchestration.context_manager import LoadContextManager
+from spark_quick_start.orchestration.context_migration import migrate_scd_context
 from spark_quick_start.orchestration.dqd import DQDDefinitionError
 from spark_quick_start.orchestration.models import (
     DQDContext,
@@ -20,8 +21,8 @@ from spark_quick_start.orchestration.models import (
     HWMContext,
     LoggingContext,
     RuntimeContext,
-    SCDContext,
     StagingContext,
+    TargetContext,
 )
 from spark_quick_start.orchestration.transformers.base import LoadContext, SourceTransformer
 from spark_quick_start.orchestration.transformers.protocols import HWMProvider
@@ -86,7 +87,7 @@ def _load_context(**extra) -> str:
     return json.dumps({
         "global_context": {"id": "ent_1", "entity_name": "E", "source_system": "S", "target_table_path": "/t",
                            "staging_table_path": "/s"},
-        "scd_context": {"business_key_column": "customer_id"},
+        "target_context": {'kind': 'scd2', 'business_key_column': 'customer_id', 'properties': {}},
         "runtime_context": {"correlation_id": "c", "pipeline_name": "p", "application_name": "a"},
         "logging_context": {"logging_level": "INFO", "log_file_name": "f", "log_file_dir": "/l"},
         **extra,
@@ -115,7 +116,7 @@ class TestLoadContextManager:
 
     def test_a_watermarked_dqd_refuses_a_full_load(self):
         context = json.loads(_load_context(dqd_context=_DEFINITION, hwm_context={"hwm_column_name": "M"}))
-        context["scd_context"]["load_type"] = "Full"
+        context["target_context"]["load_type"] = "Full"
         manager = LoadContextManager(json.dumps(context)).parse("s", "e")
         with pytest.raises(ValueError, match="load_type 'Full'.*hwm_context"):
             manager.validate_all()
@@ -158,12 +159,12 @@ def test_the_mock_records_the_new_reads():
 # --- the transformer -------------------------------------------------------------------------
 
 
-def _ctx(definition=None, hwm=None, scd=None) -> LoadContext:
+def _ctx(definition=None, hwm=None, scd=None, staging_table_path="/s") -> LoadContext:
     return LoadContext(
         global_ctx=GlobalContext({"id": "ent_1", "entity_name": "E", "source_system": "S", "target_table_path": "/t",
-                                  "staging_table_path": "/s"}),
+                                  "staging_table_path": staging_table_path}),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext(scd or {"business_key_column": "customer_id"}),
+        target_ctx=TargetContext(migrate_scd_context(scd or {"business_key_column": "customer_id"})),
         runtime_ctx=RuntimeContext({"correlation_id": "c", "pipeline_name": "p", "application_name": "a"}),
         logging_ctx=LoggingContext({}),
         hwm_ctx=None if hwm is None else HWMContext(hwm),
@@ -428,8 +429,7 @@ def test_without_a_watermark_the_count_is_not_computed(spark, customers):
 @pytest.mark.parametrize("path", [None, "", "  "])
 def test_the_eager_flag_without_a_staging_table_path_is_refused_before_any_spark_work(spark, customers, path):
     definition = {"source_kind": "delta", "source_identifier": "t", "eager_materialize_source": True}
-    ctx = _ctx(definition)
-    ctx.global_ctx.staging_table_path = path
+    ctx = _ctx(definition, staging_table_path=path)
     adapter = MockPlatformAdapter(delta_read_result=customers)
     transformer = DQDTransformer()
     transformer._spark, transformer._adapter = spark, adapter

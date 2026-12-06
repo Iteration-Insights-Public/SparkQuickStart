@@ -16,7 +16,7 @@ from spark_quick_start.adapters.platform_adapter import (
     PlatformAdapter,
     UnsupportedTableIdentifier,
 )
-from spark_quick_start.orchestration.models import SCDContext
+from spark_quick_start.orchestration.models import TargetContext
 from spark_quick_start.orchestration.transformers._scd_seal import (
     ScdSettings,
     check_scd_seal,
@@ -31,7 +31,7 @@ def _spark(zone="UTC"):
     return SimpleNamespace(conf=SimpleNamespace(get=lambda key: zone))
 
 
-_SETTINGS = scd_settings(SCDContext({"business_key_column": "id"}), spark=_spark())
+_SETTINGS = scd_settings(TargetContext({'kind': 'scd2', 'business_key_column': 'id', 'properties': {}}), spark=_spark())
 _SEAL = _SETTINGS.as_properties()
 
 
@@ -51,17 +51,22 @@ def test_the_settings_come_from_the_context_with_the_sentinel_as_a_utc_instant()
 
 
 def test_two_spellings_of_one_sentinel_seal_alike():
-    a = scd_settings(SCDContext({"business_key_column": "id", "default_max_timestamp": "2500-06-01T12:00:00Z"}), spark=_spark())
-    b = scd_settings(SCDContext({"business_key_column": "id", "default_max_timestamp": "2500-06-01 14:00:00+02:00"}), spark=_spark())
+    a = scd_settings(TargetContext({'kind': 'scd2',
+                                 'business_key_column': 'id',
+                                 'properties': {'default_max_timestamp': '2500-06-01T12:00:00Z'}}), spark=_spark())
+    b = scd_settings(TargetContext({'kind': 'scd2',
+                                 'business_key_column': 'id',
+                                 'properties': {'default_max_timestamp': '2500-06-01 '
+                                                                         '14:00:00+02:00'}}), spark=_spark())
     assert a == b
 
 
 def test_the_separator_the_detector_used_overrides_the_contexts():
-    assert scd_settings(SCDContext({"business_key_column": "id"}), "|", spark=_spark()).hash_separator == "|"
+    assert scd_settings(TargetContext({'kind': 'scd2', 'business_key_column': 'id', 'properties': {}}), "|", spark=_spark()).hash_separator == "|"
 
 
 def test_the_time_zone_is_the_sessions_and_falls_back_to_utc_when_unset():
-    ctx = SCDContext({"business_key_column": "id"})
+    ctx = TargetContext({'kind': 'scd2', 'business_key_column': 'id', 'properties': {}})
     assert scd_settings(ctx, spark=_spark("Europe/Kyiv")).time_zone == "Europe/Kyiv"
     assert scd_settings(ctx, spark=_spark(None)).time_zone == "UTC"
     assert scd_settings(ctx, spark=_spark("")).time_zone == "UTC"
@@ -223,7 +228,7 @@ def test_a_seal_another_load_wrote_first_is_its_own_warning_and_not_a_retry_prom
 
 def test_the_separator_refusal_names_both_places_it_can_come_from():
     adapter = _adapter({**_SEAL, "spark_quick_start.scd_hash_separator": "|"})
-    with pytest.raises(ValueError, match=r"scd_context\.hash_separator.*SCDChangeDetectorTransformer"):
+    with pytest.raises(ValueError, match=r"target_context.properties.hash_separator.*SCDChangeDetectorTransformer"):
         check_scd_seal(adapter, MagicMock(), _T, _SETTINGS, target_exists=True, logger=MagicMock())
 
 

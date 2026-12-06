@@ -13,8 +13,8 @@ from spark_quick_start.orchestration.models import (
     GlobalContext,
     LoggingContext,
     RuntimeContext,
-    SCDContext,
     StagingContext,
+    TargetContext,
 )
 from spark_quick_start.orchestration.transformers import base as base_module
 from spark_quick_start.orchestration.transformers.base import (
@@ -32,7 +32,7 @@ def _make_ctx():
         global_ctx=GlobalContext({"id": "ent_1", "entity_name": "E", "source_system": "S",
                                    "target_table_path": "/t", "staging_table_path": "/s"}),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({"business_key_column": "id"}),
+        target_ctx=TargetContext({'kind': 'scd2', 'business_key_column': 'id', 'properties': {}}),
         runtime_ctx=RuntimeContext({"correlation_id": "c1", "pipeline_name": "p1", "application_name": "a1"}),
         logging_ctx=LoggingContext({}),
     )
@@ -179,14 +179,17 @@ def test_source_transformer_raises_when_source_system_column_missing_and_require
         GlobalContext,
         LoggingContext,
         RuntimeContext,
-        SCDContext,
         StagingContext,
+        TargetContext,
     )
     ctx_with_flag = LoadContext(
         global_ctx=GlobalContext({"id": "ent_1", "entity_name": "E", "source_system": "S",
                                    "target_table_path": "/t", "staging_table_path": "/s"}),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({"business_key_column": "id", "source_system_from_source": True}),
+        target_ctx=TargetContext({'kind': 'scd2',
+                            'business_key_column': 'id',
+                            'source_system_from_source': True,
+                            'properties': {}}),
         runtime_ctx=RuntimeContext({"correlation_id": "c", "pipeline_name": "p", "application_name": "a"}),
         logging_ctx=LoggingContext({}),
     )
@@ -208,14 +211,17 @@ def test_source_transformer_passes_when_source_system_column_present_and_require
         GlobalContext,
         LoggingContext,
         RuntimeContext,
-        SCDContext,
         StagingContext,
+        TargetContext,
     )
     ctx_with_flag = LoadContext(
         global_ctx=GlobalContext({"id": "ent_1", "entity_name": "E", "source_system": "S",
                                    "target_table_path": "/t", "staging_table_path": "/s"}),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({"business_key_column": "id", "source_system_from_source": True}),
+        target_ctx=TargetContext({'kind': 'scd2',
+                            'business_key_column': 'id',
+                            'source_system_from_source': True,
+                            'properties': {}}),
         runtime_ctx=RuntimeContext({"correlation_id": "c", "pipeline_name": "p", "application_name": "a"}),
         logging_ctx=LoggingContext({}),
     )
@@ -418,7 +424,7 @@ def test_row_counts_captured_when_enabled():
         global_ctx=GlobalContext({"id": "ent_1", "entity_name": "E", "source_system": "S",
                                    "target_table_path": "/t", "staging_table_path": "/s"}),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({"business_key_column": "id"}),
+        target_ctx=TargetContext({'kind': 'scd2', 'business_key_column': 'id', 'properties': {}}),
         runtime_ctx=RuntimeContext({"correlation_id": "c1", "pipeline_name": "p1",
                                      "application_name": "a1", "capture_row_counts": True}),
         logging_ctx=LoggingContext({}),
@@ -471,7 +477,7 @@ def test_plan_captured_when_enabled():
         global_ctx=GlobalContext({"id": "ent_1", "entity_name": "E", "source_system": "S",
                                    "target_table_path": "/t", "staging_table_path": "/s"}),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({"business_key_column": "id"}),
+        target_ctx=TargetContext({'kind': 'scd2', 'business_key_column': 'id', 'properties': {}}),
         runtime_ctx=RuntimeContext({"correlation_id": "c1", "pipeline_name": "p1",
                                      "application_name": "a1", "capture_plans": True}),
         logging_ctx=LoggingContext({}),
@@ -505,7 +511,7 @@ def test_plan_capture_falls_back_to_none_on_jvm_error():
         global_ctx=GlobalContext({"id": "ent_1", "entity_name": "E", "source_system": "S",
                                    "target_table_path": "/t", "staging_table_path": "/s"}),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({"business_key_column": "id"}),
+        target_ctx=TargetContext({'kind': 'scd2', 'business_key_column': 'id', 'properties': {}}),
         runtime_ctx=RuntimeContext({"correlation_id": "c1", "pipeline_name": "p1",
                                      "application_name": "a1", "capture_plans": True}),
         logging_ctx=LoggingContext({}),

@@ -14,7 +14,7 @@ does not fit `default_pipeline`. The choice is the same on every platform.
 
 1. **Decide from your data.** Here is what each style leaves in the target after two loads,
    where the second changes customer 1's name and adds customer 3. Measured by running each style
-   locally, with `scd_type` `"scd2"`, the default.
+   locally, with `target_context.kind` `"scd2"`.
 
    | Style | After the second load | `inserted_count`, `updated_count` |
    |---|---|---|
@@ -22,7 +22,7 @@ does not fit `default_pipeline`. The choice is the same on every platform.
    | Append-only | The second load fails, and the table keeps the first load's rows | `0`, `0` |
 
    - Pick **merge** when you need the entity's history with exactly one current row per key. It
-     is the default; for a history of changes, use it with `scd_type` `"scd2"`.
+     is the default; for a history of changes, use it with `target_context.kind` `"scd2"`.
    - Pick **append-only** for events that never change once written. A changed row is treated as
      a data error, and the load fails rather than write a conflicting fact.
 
@@ -113,7 +113,7 @@ print(result.status, result.metrics["inserted_count"], result.metrics["updated_c
 **`NativeSCDAppendOnlyTransformer: candidates classified as 'changed' for an append-only
 entity`.** A row with a known key arrived with different values. For events this is the data
 error the style exists to catch; if such changes are legitimate, the entity is not append-only:
-use merge with `scd_type` `"scd2"`.
+use merge with `target_context.kind` `"scd2"`.
 
 **`staging_context.stages is set but global_context.staging_table_schema is missing or empty`.**
 A load with staging notebooks is refused before any step runs. Add the schema to the load context;

@@ -23,11 +23,13 @@
       }
     ]
   },
-  "scd_context": {
-    "scd_type": "scd2",
+  "target_context": {
+    "kind": "scd2",
     "load_type": "Full",
     "business_key_column": "scdRowKey",
-    "row_key_column": "scdRowKey"
+    "properties": {
+      "row_key_column": "scdRowKey"
+    }
   },
   "runtime_context": {
     "correlation_id": "${job_run_id}",

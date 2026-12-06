@@ -5,20 +5,21 @@ import json
 
 import pytest
 
-from spark_quick_start.orchestration import SCDContext
+from spark_quick_start.orchestration import TargetContext
 from spark_quick_start.orchestration.context_manager import LoadContextManager
+from spark_quick_start.orchestration.context_migration import migrate_scd_context
 from spark_quick_start.orchestration.models import _DATA_VAULT_ONLY_KEYS, _SCD_ONLY_KEYS
 
 
-def _landing(**keys) -> SCDContext:
-    ctx = SCDContext({"scd_type": "landing", "business_key_column": "SystemId", **keys})
+def _landing(**keys) -> TargetContext:
+    ctx = TargetContext(migrate_scd_context({"scd_type": "landing", "business_key_column": "SystemId", **keys}))
     ctx.validate()
     return ctx
 
 
 def test_landing_takes_the_key_and_the_load_time_column():
     ctx = _landing(load_ts_column="LandedAt")
-    assert ctx.scd_type == "landing" and ctx.load_ts_column == "LandedAt"
+    assert ctx.kind == "landing" and ctx.load_ts_column == "LandedAt"
     assert not ctx.is_data_vault
 
 
@@ -55,24 +56,24 @@ def test_a_load_ts_column_named_as_the_key_is_refused():
 def test_the_scd_and_data_vault_steps_refuse_landing():
     ctx = _landing()
     with pytest.raises(ValueError, match="landing"):
-        ctx.require_scd_style("NativeSCDMergeTransformer")
+        ctx.require_kind("NativeSCDMergeTransformer", frozenset({"scd1", "scd2"}))
     with pytest.raises(ValueError, match="landing"):
-        ctx.require_data_vault_style("DVHubWriterTransformer", "dv_hub")
+        ctx.require_kind("DVHubWriterTransformer", frozenset({"dv_hub"}))
 
 
-def test_require_scd_type_names_the_step_and_both_styles():
-    ctx = SCDContext({"business_key_column": "k"})
+def test_require_kind_names_the_step_and_both_kinds():
+    ctx = TargetContext({'kind': 'scd2', 'business_key_column': 'k', 'properties': {}})
     with pytest.raises(ValueError) as raised:
-        ctx.require_scd_type("KeyMergeTransformer", "landing")
+        ctx.require_kind("KeyMergeTransformer", frozenset({"landing"}))
     assert all(word in str(raised.value) for word in ("KeyMergeTransformer", "landing", "scd2"))
-    _landing().require_scd_type("KeyMergeTransformer", "landing")
+    _landing().require_kind("KeyMergeTransformer", frozenset({"landing"}))
 
 
 def _manager(**sections) -> LoadContextManager:
     data = {
         "global_context": {"id": "ent_1", "entity_name": "Customer", "source_system": "BC_Contoso",
                            "target_table_path": "/tmp/raw", "staging_table_path": "/tmp/unused"},
-        "scd_context": {"scd_type": "landing", "business_key_column": "SystemId"},
+        "target_context": {'kind': 'landing', 'business_key_column': 'SystemId', 'properties': {}},
         "runtime_context": {"correlation_id": "c", "pipeline_name": "p", "application_name": "a"},
         "logging_context": {"logging_level": "INFO", "log_file_name": "l", "log_file_dir": "/tmp/logs"},
         "source_context": {"kind": "test"},

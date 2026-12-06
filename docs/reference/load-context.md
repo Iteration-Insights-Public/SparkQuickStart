@@ -15,6 +15,15 @@ the library sets, on an `extensions_context` that is not an object, and on a `dq
 DQF engine was removed: the message names `dqd_context` as the way on. `notebook_timeout_seconds` is read there with `int()`: `90.7` becomes `90`, `"90"` is accepted, and a value `int()` refuses, such as `"abc"` or `null`, raises its `ValueError` or `TypeError`. `validate_all()` then checks the sections in turn and
 raises `ValueError` at the first that fails, naming its missing fields or its bad value.
 
+Each section is read-only once built. Setting or deleting an attribute of `GlobalContext`,
+`StagingContext`, `TargetContext`, `RuntimeContext`, `LoggingContext`, `HWMContext` or `DQDContext`
+raises `AttributeError`, and changing a `dict` or `list` held in one, such as a stage of
+`staging_context.stages` or `exclude_from_hash`, raises `TypeError`, as does any value nested in
+`extensions_context` or `source_context`. Those values still read as a `dict` or a `list`: they
+compare, serialize and pass `isinstance` as before, and `copy.deepcopy` returns a plain, mutable
+copy. Validation runs once, on the sections as built, so nothing can change them after it. To vary
+a context, build another from its JSON.
+
 ## `LoadContextManager`
 
 The top-level sections.
@@ -23,16 +32,26 @@ The top-level sections.
 |---|---|---|---|
 | `global_context` | object | required | What entity to load and where. Read by `GlobalContext`. |
 | `staging_context` | object | `{}` | The staging notebooks to run. Read by `StagingContext`. Required unless `dqd_context` or `source_context` is set. |
-| `scd_context` | object | required | SCD behaviour and column names. Read by `SCDContext`. |
+| `target_context` | object | required | What the load writes, its kind, and the names of the columns it writes. Read by `TargetContext`. |
 | `runtime_context` | object | required | Run identity and execution switches. Read by `RuntimeContext`. |
 | `logging_context` | object | required | Where and how the run logs. Read by `LoggingContext`. |
 | `dqd_context` | object | none | A Declarative Query Definition, read by `DQDTransformer` as the source. Read by `DQDContext`. A load with it needs no staging notebooks. Raises `ValueError` when present and not an object. |
-| `hwm_context` | object | none | The load's watermark. Read by `HWMContext`. Handed to each staging notebook and reported by `StagingTransformer`, or applied as a filter and reported by `DQDTransformer`. Raises `ValueError` when present and not an object, and together with a `dqd_context` when `scd_context.load_type` is `Full`. |
+| `hwm_context` | object | none | The load's watermark. Read by `HWMContext`. Handed to each staging notebook and reported by `StagingTransformer`, or applied as a filter and reported by `DQDTransformer`. Raises `ValueError` when present and not an object, and together with a `dqd_context` when `target_context.load_type` is `Full`. |
 | `source_context` | object | none | The configuration of a source step of your own, which the library does not ship. Read by `SourceContext`. A load names one source: `staging_context.stages`, `dqd_context` or this. Raises `ValueError` when present and not an object, when its `kind` is missing, empty or not a string, and when `staging_context.stages` or `dqd_context` is set beside it. With none of the three, `ValueError` names all three. |
 | `extensions_context` | object | `{}` | Your own data: policies, rules and parameters for custom transformers and pipeline control. The library never interprets it. Read by `ExtensionsContext`; handed whole to each staging notebook. Raises `ValueError` when present and not an object. |
 
 The placeholders `{DataStorageLakehouse}` and `{DataEngineeringLakehouse}` anywhere in the JSON
-are replaced with the two lakehouse paths the caller passes before the JSON is parsed.
+are replaced with the two lakehouse paths the caller passes before the JSON is parsed. A context may
+hold resolved paths instead. `LoadContextManager.parse()` takes both paths as optional: one left out
+while its placeholder is in the JSON raises `ValueError` naming the placeholder, and an empty string
+is substituted as given. `LoadOrchestrator` passes `""` when it is given no path. Each path is
+inserted JSON-escaped, so it reads back exactly as written, `"` and `\` included. Every section is
+built before any is kept: a repeated `parse()` gives the state its JSON describes, and a `parse()`
+that raises leaves the manager as it was.
+
+A load context that contains an `scd_context` section, replaced by `target_context` in 0.7.0, is
+refused with `ValueError` naming `migrate_load_context` and showing the section rewritten; see
+[Migrating from scd_context](#migrating-from-scd_context).
 
 A load context that contains a `platform_context` section is refused with `ValueError`: the
 library sets it, from those two paths, and exposes it as `PlatformContext`. Any other top-level
@@ -45,7 +64,7 @@ key is ignored, as before.
                      "staging_table_schema": {"type": "struct", "fields": [
                        {"name": "customer_id", "type": "integer", "nullable": true, "metadata": {}}]}},
   "staging_context": {"stages": [{"nb_name": "NB_Stage_Customer"}]},
-  "scd_context": {"business_key_column": "customer_id"},
+  "target_context": {"kind": "scd2", "business_key_column": "customer_id", "properties": {}},
   "runtime_context": {"correlation_id": "abc-123", "pipeline_name": "PL_Load_Customer",
                       "application_name": "EDW"},
   "logging_context": {"logging_level": "INFO", "log_file_name": "Customer_load",
@@ -61,16 +80,16 @@ What entity to load and where.
 |---|---|---|---|
 | `id` | `str` | required | Identifies this load; letters, digits and underscores only (`^[A-Za-z0-9_]+$`). It is part of every scratch table's name, lower-cased, so it must be unique, ignoring case, among load contexts that share a `staging_table_path`; see [Tables the library creates](#tables-the-library-creates). Raises `ValueError` naming `id` when missing, empty or of another shape. |
 | `entity_name` | `str` | required | The entity being loaded, such as `Customer`. |
-| `source_system` | `str` | required | The source system's name, written to the source system column unless `scd_context.source_system_from_source` is true. |
+| `source_system` | `str` | required | The source system's name, written to the source system column unless `target_context.source_system_from_source` is true. |
 | `target_table_path` | `str` | required | The target Delta table, as a Unity Catalog name or a path. |
 | `staging_table_path` | `str` | required | The staging Delta table the load reads. Each staging notebook is given it with `__<nb_name>` appended; see `staging_table_schema` for how those tables reach this one, and [Tables the library creates](#tables-the-library-creates) for every table written beside it. |
 | `staging_table_schema` | object | required with `staging_context.stages` | The staging table's schema as Spark StructType JSON. `StagingTransformer` checks every staging notebook's table against it, raising `TypeError` on a mismatch, and merges them into `staging_table_path`. A context with `staging_context.stages` and no schema, or an empty one, raises `ValueError` naming both before any notebook runs. Also required by `SCDGracefulChangeDetectorTransformer`. A DQD source, which has no stages, does not read it. |
 | `notebook_timeout_seconds` | `int` | `90` | Timeout for each staging notebook, in seconds. |
-| `load_timestamp` | `str` | the current UTC time, ISO 8601 with microseconds | The run's load time T. The SCD writers stamp it as every written row's effective-from, and an `scd2` close-out ends at T less one microsecond; the Data Vault writers stamp it as `LoadTS`. Read as one instant in UTC: it must carry an offset (`Z` or `+00:00`; other offsets are converted), and may carry any number of fractional digits, cut to microseconds, so the seven ADF and Fabric `utcNow()` write are read. A value with no offset, a calendar date with no time (`2026-10-03` or `20261003`), or anything not ISO 8601 fails validation, as does a `scd_context.default_max_timestamp` at or before it. **The library does not check that load times increase.** A T equal to or earlier than the newest effective-from in the SCD target, or the newest `LoadTS` in the satellite, is the user's responsibility. Under `scd2` the closed row's effective-to precedes its effective-from and the new version's interval starts before the old one's, so the intervals invert; under `scd1` an earlier T rewinds the updated or soft-deleted row's effective-from and can lower the reported watermark; an append-only load stamps its rows behind existing ones; on a satellite an equal `LoadTS` makes a real change match an existing (key, `LoadTS`) row and be dropped silently, and an earlier one makes the "latest row" of a key the wrong one. For a rerun or a backfill, pass a later `load_timestamp`. A hub and a link take any T, as a key is inserted once. `LoadEndTS` stays the clock at stamping, so with a backfilled T it minus `LoadTS` is not a duration. |
+| `load_timestamp` | `str` | the current UTC time, ISO 8601 with microseconds | The run's load time T. The SCD writers stamp it as every written row's effective-from, and an `scd2` close-out ends at T less one microsecond; the Data Vault writers stamp it as `LoadTS`. Read as one instant in UTC: it must carry an offset (`Z` or `+00:00`; other offsets are converted), and may carry any number of fractional digits, cut to microseconds, so the seven ADF and Fabric `utcNow()` write are read. A value with no offset, a calendar date with no time (`2026-10-03` or `20261003`), or anything not ISO 8601 fails validation, as does a `target_context.properties.default_max_timestamp` at or before it. **The library does not check that load times increase.** A T equal to or earlier than the newest effective-from in the SCD target, or the newest `LoadTS` in the satellite, is the user's responsibility. Under `scd2` the closed row's effective-to precedes its effective-from and the new version's interval starts before the old one's, so the intervals invert; under `scd1` an earlier T rewinds the updated or soft-deleted row's effective-from and can lower the reported watermark; an append-only load stamps its rows behind existing ones; on a satellite an equal `LoadTS` makes a real change match an existing (key, `LoadTS`) row and be dropped silently, and an earlier one makes the "latest row" of a key the wrong one. For a rerun or a backfill, pass a later `load_timestamp`. A hub and a link take any T, as a key is inserted once. `LoadEndTS` stays the clock at stamping, so with a backfilled T it minus `LoadTS` is not a duration. |
 
 Any other key raises `ValueError`, naming the key, the keys `global_context` accepts and
 `extensions_context`, where your own data goes: a misspelt key is an error, not a value the load
-never reads. `hwm_context` and `dqd_context` are strict too; every other section ignores a key it
+never reads. `hwm_context`, `dqd_context` and `target_context` are strict too; every other section ignores a key it
 does not read. `parallel_execution_enabled` here raises `ValueError`
 with its own message: it belongs in `runtime_context`. The two lakehouse paths the library
 resolves are not here; they are in [`PlatformContext`](#platformcontext).
@@ -213,34 +232,61 @@ One staging phase.
 | `path` | `str` | none | A folder prefix: the notebook run is `<path>/<nb_name>`. Present but blank raises `ValueError`. |
 | `staging_context` | object | `{}` | Handed to the staging notebook as its own `staging_context`, unread by the library. |
 
-## `SCDContext`
+## `TargetContext`
 
-SCD behaviour and the names of the columns the library writes. On the load-context path a
-column name comes from the key here, or else from `ColumnNamingPolicy.default()`, whose values are
-the defaults below. Under a Data Vault style (`dv_hub`, `dv_satellite`, `dv_link`) the fallback is
-`ColumnNamingPolicy.data_vault()` instead, so the defaults below become `HashKey`, `HashDiff`,
-`IsDeleted`, `RecordSource`, `CorrelationId` and a `hash_separator` of `||` (sealed on the
-table with the algorithm by the Data Vault writers; under every style it must be non-empty
-and free of quotes, backslashes, backticks, `$` and control characters). A key that belongs to
-the other style is refused, never ignored: an SCD style refuses `hash_algorithm`,
-`load_ts_column`, `load_end_ts_column` and `pipeline_run_id_column`; a Data Vault style refuses
-`version_column`, `current_flag_column`, `effective_from_column`, `effective_to_column`,
-`scd_row_hashing`, `current_flag_value`, `inactive_flag_value` and `default_max_timestamp`. A key
-whose value is `null` counts as not given. The SCD steps refuse a Data Vault style: when the
-pipeline is assembled, before the source runs, and again at the start of their own work for a
-step inside `.add_if()`. A `dv_hub` load runs through `dv_hub_pipeline` and a `dv_satellite` load through
+The load's target, in the `target_context` section: what is written and the names of the columns
+the library writes. One shape for every kind: `kind` and the core keys, which every kind shares, at
+the top, and the kind's own settings under `properties`. It replaced `scd_context` in 0.7.0; see
+[Migrating from scd_context](#migrating-from-scd_context).
+
+```json
+{"target_context": {"kind": "scd2", "business_key_column": "customer_id", "load_type": "Incremental",
+                    "properties": {"version_column": "scdVersion", "exclude_from_hash": ["last_seen"]}}}
+```
+
+The section is strict, and is checked when it is read, in `LoadContextManager.parse()`: a top-level
+key that is not `kind`, `properties` or a core key raises `ValueError` naming it, and says to put
+data of your own in `extensions_context`; a setting of a kind written at the top level raises
+`ValueError` saying it belongs under `properties`. On the load-context path a column name comes
+from its key, or else from `ColumnNamingPolicy.default()`, whose values are the defaults below.
+Under a Data Vault kind (`dv_hub`, `dv_satellite`, `dv_link`) the fallback is
+`ColumnNamingPolicy.data_vault()` instead, so the defaults become `HashKey`, `HashDiff`,
+`IsDeleted`, `RecordSource`, `CorrelationId` and a `hash_separator` of `||`. A key whose value is
+`null` counts as not given. The SCD steps refuse a Data Vault kind: when the pipeline is assembled,
+before the source runs, and again at the start of their own work for a step inside `.add_if()`. A
+`dv_hub` load runs through `dv_hub_pipeline` and a `dv_satellite` load through
 `dv_satellite_pipeline`, whose steps read these keys. See the
-[Data Vault design](../architecture/decisions/2026-10-01-data-vault-design.md). A `ColumnNamingPolicy` of your own applies only to code that builds
-`SCDContext` itself; see the [column-naming reference](column-naming.md).
+[Data Vault design](../architecture/decisions/2026-10-01-data-vault-design.md). A
+`ColumnNamingPolicy` of your own applies only to code that builds `TargetContext` itself; see the
+[column-naming reference](column-naming.md).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
+| `kind` | `str` | required | `scd1` overwrites a changed row, updating every business column and the current flag, effective-from, hash, deleted flag, version and correlation id columns, and leaving the row key, effective-to and source system columns as written, and flags a deleted row (deleted flag `deleted_flag_value`, `"Y"` by default, effective-from and correlation id stamped) while keeping its business columns, hash and version. Upgrading: SCD1 once ignored deletes, so the first `Full` load after this behaviour flags every target key that went missing in the meantime; each such row gets a new effective-from, so `updated_count` and the watermark jump once. An `Incremental` load flags only the deletes in its own batch: a key whose delete arrived in an earlier batch stays live. The meta columns are told from business columns by the names below, never by a `scd` prefix; `scd2` closes it out and inserts a new version. `dv_hub`, `dv_satellite` and `dv_link` are the Data Vault styles; a `dv_link` load runs through `dv_link_pipeline`. `landing` is a landing table, the latest state of each key with no history, written by `KeyMergeTransformer`: it takes `business_key_column` and the property `load_ts_column`, and refuses every other key, `load_type` included, and needs an `hwm_context`, whose column orders a key's rows. Case-sensitive; missing, `null` or any other value raises `ValueError` when the section is read. `scd_type` was its name in `scd_context`; written in `target_context`, it is refused. |
+| `properties` | object | `{}` | The kind's own settings, listed under [`TargetContext.properties`](#targetcontextproperties). Left out or `null` means none. Anything but an object, a core key or `kind` inside it, or a key that is not a setting of the kind raises `ValueError` naming it and the kind's settings. |
 | `business_key_column` | `str` | required | The staged column that identifies an entity across loads. An SCD target is matched on it together with the source system column; a Data Vault target on it alone, as the hash key built upstream. Missing or blank raises `ValueError`. |
-| `scd_type` | `str` | `"scd2"` | `scd1` overwrites a changed row, updating every business column and the current flag, effective-from, hash, deleted flag, version and correlation id columns, and leaving the row key, effective-to and source system columns as written, and flags a deleted row (deleted flag `deleted_flag_value`, `"Y"` by default, effective-from and correlation id stamped) while keeping its business columns, hash and version. Upgrading: SCD1 once ignored deletes, so the first `Full` load after this behaviour flags every target key that went missing in the meantime; each such row gets a new effective-from, so `updated_count` and the watermark jump once. An `Incremental` load flags only the deletes in its own batch: a key whose delete arrived in an earlier batch stays live. The meta columns are told from business columns by the names below, never by a `scd` prefix; `scd2` closes it out and inserts a new version. `dv_hub`, `dv_satellite` and `dv_link` are the Data Vault styles; a `dv_link` load runs through `dv_link_pipeline`. `landing` is a landing table, the latest state of each key with no history, written by `KeyMergeTransformer`: it takes `business_key_column` and `load_ts_column` and refuses every other style's key, and needs an `hwm_context`, whose column orders a key's rows. Case-sensitive; any other value raises `ValueError`. |
 | `load_type` | `str` | `"Incremental"` | `Incremental` or `Full`. A `Full` load also classifies target rows absent from the source as deleted, unless their current row is already deleted, and raises `ValueError` rather than run when the source is empty and the target is not. Case-sensitive; any other value raises `ValueError`. |
+| `source_system_from_source` | `bool` | `false` | When true, the source system column comes from the source rows, which must then carry it, rather than from `global_context.source_system`. Under a Data Vault style it is an attribute written to `RecordSource`, not part of the key: `StagedKeyGuardTransformer` refuses one key from two sources in a batch. |
+| `source_system_column` | `str` | `"scdSourceSystem"` | Name of the source system column. |
+| `correlation_id_column` | `str` | `"scdCorrelationId"` | Name of the column holding the run's correlation id. Under `scd1` an update replaces it, so it names the last run that changed the row; under `scd2` a row keeps the id of the run that wrote it. |
+
+## `TargetContext.properties`
+
+The settings of the load's kind, under `target_context.properties`. Each kind reads its own and
+refuses the rest, naming them: `scd1` and `scd2` read every key below except `hash_algorithm`,
+`load_ts_column`, `load_end_ts_column`, `pipeline_run_id_column` and `link_hub_key_columns`; the
+Data Vault kinds read `row_key_column`, `hash_column`, `deleted_flag_column`, `deleted_flag_value`,
+`not_deleted_flag_value`, `source_deleted_flag_column`, `source_deleted_flag_value`,
+`exclude_from_hash`, `hash_separator`, `hash_algorithm`, `load_ts_column`, `load_end_ts_column` and
+`pipeline_run_id_column`, and `dv_link` `link_hub_key_columns` too; `landing` reads
+`load_ts_column` alone. The hash separator is sealed on the table with the algorithm by the Data
+Vault writers; under every kind it must be non-empty and free of quotes, backslashes, backticks,
+`$` and control characters.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
 | `exclude_from_hash` | list of `str` | `[]` | Source columns left out of the change hash, so a change to them alone is not a new version. The business key, source system, correlation id, deleted flag and row key columns are always left out, and so is `source_deleted_flag_column` when set. A source that carries the version or hash column raises `ValueError`. |
 | `source_deleted_flag_column` | `str` | none | A source column that flags deleted rows, where it equals `source_deleted_flag_value`; NULL or any other value means not deleted. It wins over a staged `deleted_flag_column`, which is then dropped. It is excluded from the hash and from the output. A flagged row with a matching target row is classified as deleted unless the target's current row is already deleted (a NULL target flag counts as not deleted), so a flag that stays set adds one version, not one per load (F142); on a first load, when no target row matches, and when the target row is already deleted, flagged rows are skipped. A flagged row is skipped even if its other columns changed: they return with the undelete. Raises `ValueError` when the source has no such column. |
-| `source_system_from_source` | `bool` | `false` | When true, the source system column comes from the source rows, which must then carry it, rather than from `global_context.source_system`. Under a Data Vault style it is an attribute written to `RecordSource`, not part of the key: `StagedKeyGuardTransformer` refuses one key from two sources in a batch. |
 | `hash_algorithm` | `str` | `"sha256"` | Data Vault styles only, sealed on the table by `DVHubWriterTransformer`, `DVLinkWriterTransformer` and `DVSatelliteWriterTransformer`, and computing the satellite's diff in `DVSatelliteChangeDetectorTransformer`: the hash diff's algorithm, `sha256` or `md5`, as lower-case hex. Any other value raises `ValueError`. |
 | `load_ts_column` | `str` | `"LoadTS"` | Data Vault styles and `landing` only, written by `DVHubWriterTransformer`, `DVLinkWriterTransformer`, `DVSatelliteWriterTransformer` and `KeyMergeTransformer`: the column holding the run's load time, `global_context.load_timestamp`, the same for every row it writes. An empty name raises `ValueError`. |
 | `load_end_ts_column` | `str` | `"LoadEndTS"` | Data Vault styles only, written by `DVHubWriterTransformer`, `DVLinkWriterTransformer` and `DVSatelliteWriterTransformer`: the column holding when the writer started writing; an audit stamp of the load, not the end of a row's life. An empty name raises `ValueError`. |
@@ -255,8 +301,6 @@ step inside `.add_if()`. A `dv_hub` load runs through `dv_hub_pipeline` and a `d
 | `effective_to_column` | `str` | `"scdEffectiveTo"` | Name of the column holding when a version stopped being current. |
 | `current_flag_column` | `str` | `"scdCurrentFlag"` | Name of the current-version flag column. |
 | `deleted_flag_column` | `str` | `"scdDeletedFlag"` | Name of the deleted flag column. The source may carry it: without `source_deleted_flag_column`, it is then the delete signal, read as that column would be. The library always writes it itself, `deleted_flag_value` or `not_deleted_flag_value`. |
-| `source_system_column` | `str` | `"scdSourceSystem"` | Name of the source system column. |
-| `correlation_id_column` | `str` | `"scdCorrelationId"` | Name of the column holding the run's correlation id. Under `scd1` an update replaces it, so it names the last run that changed the row; under `scd2` a row keeps the id of the run that wrote it. |
 | `current_flag_value` | `str` | `"Y"` | The value the current flag column is written with on a current version, and matched against in the merge. |
 | `deleted_flag_value` | `str` | `"Y"` | The value the deleted flag column is written with on a deleted row, and compared with the target's flag to tell a row that is already deleted, or comes back, from a live one. It is not what a source's own delete column is compared with: that is `source_deleted_flag_value`. Upgrading: a context that set `deleted_flag_value` to the value its source uses for a delete, such as `"D"`, must move it to `source_deleted_flag_value`; left here, the library writes `"D"` as the deleted flag, rows already written as `"Y"` read as live, and the next load re-versions them. |
 | `inactive_flag_value` | `str` | `"N"` | The value an `scd2` close-out writes into the current flag column on the version it closes. Upgrading: this key, `not_deleted_flag_value` and `default_max_timestamp` had no effect before; a context that set any of them to a non-default value now changes what is written and compared against existing tables, so remove it, or accept the effect. |
@@ -304,7 +348,7 @@ record them as Delta table properties, `spark_quick_start.scd_<name>`
   For a target that exists, this is found before anything is written; for one the load creates,
   it is found at the seal, after the write, and its WARNING says the table was written but not
   sealed, and that every load of it will say so.
-- The separator sealed is the one the detector hashed with: `scd_context.hash_separator`, or the
+- The separator sealed is the one the detector hashed with: `target_context.properties.hash_separator`, or the
   value given to `SCDChangeDetectorTransformer(hash_separator=...)` when the context does not give
   one. The detector states it on the pipeline state (`PipelineState.hash_separator`); a writer
   with no detector before it seals the context's.
@@ -339,9 +383,17 @@ ALTER TABLE silver.customer UNSET TBLPROPERTIES ('spark_quick_start.scd_current_
 
 On Unity Catalog the statement needs the table's owner or `MANAGE`.
 
-`SCDContext.was_given(key)` is true when the load context gave `key` a value; `null` counts as not given.
+`TargetContext.was_given(key)` is true when the load context gave `key` a value; `null` counts as not given.
 
-`SCDContext.default_max_timestamp_utc` is `default_max_timestamp` as a timezone-aware UTC `datetime`, a value with no offset read as UTC; it raises `ValueError` for a value `validate()` refuses.
+`TargetContext.default_max_timestamp_utc` is `default_max_timestamp` as a timezone-aware UTC `datetime`, a value with no offset read as UTC; it raises `ValueError` for a value `validate()` refuses.
+
+`TargetContext.core` is a `TargetCore` holding the settings every kind shares: `kind`, `business_key_column`, `source_system_column`, `correlation_id_column`, `load_type` and `source_system_from_source`. `TargetContext.style` is the load's own style's settings, and only those: a `ScdConfig` under `scd1` and `scd2`, a `DataVaultConfig` under the Data Vault styles, a `LandingConfig` under `landing` (all in `orchestration/target_styles.py`). Both are frozen and built once, with the section. A field of another style is not on them: reading one raises `AttributeError`.
+
+`TargetContext.require_kind(step, kinds)` refuses a load whose `kind` is not in `kinds`, a step's `target_kinds`, raising `ValueError` naming the step, the kinds it is for and the load's. `TargetContext.scd_config(step)`, `data_vault_config(step, style=None)` and `landing_config(step)` return that kind's config, or raise `ValueError` naming `step` under any other kind, with `require_kind`'s message for `scd1` and `scd2`, for `style`, and for `landing`; `data_vault_config` without `style` raises with a message naming the three Data Vault kinds. `kind` is the only public name of the load's kind: `scd_type`, and `require_scd_style`, `require_scd_type` and `require_data_vault_style`, were removed in 0.7.0.
+
+`style.watermark_column()` names the column a load without `hwm_context` reads its watermark from on the target when no step reports one: `effective_from_column` under `scd1` and `scd2`, `load_ts_column` under the Data Vault styles. Under `landing` it raises `ValueError`: a landing load always has `hwm_context`, whose watermark is `target_hwm_column`'s (see [`HWMContext`](#hwmcontext)).
+
+Reading or setting a `TargetContext` attribute that belongs to another style, such as `version_column` under `dv_satellite`, raises `AttributeError`, and `hasattr` is false for it: the load never writes that column. Read the load's own settings through `scd_config()`, `data_vault_config()`, `landing_config()` or `style`. The attributes of `core` are every style's.
 
 A meta column name (hash, version, current flag, deleted flag, effective from, effective to,
 correlation id) equal to `business_key_column` or `source_system_column` raises `ValueError`,
@@ -360,7 +412,7 @@ Run identity and execution switches.
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `correlation_id` | `str` | required | Identifies the run across notebooks and in the correlation id column. |
-| `pipeline_run_id` | `str` | none | The calling platform's run id. Written only by a Data Vault style that names `scd_context.pipeline_run_id_column`; unused otherwise. |
+| `pipeline_run_id` | `str` | none | The calling platform's run id. Written only by a Data Vault style that names `target_context.properties.pipeline_run_id_column`; unused otherwise. |
 | `pipeline_name` | `str` | required | The calling pipeline's name. |
 | `application_name` | `str` | required | The application the load belongs to. |
 | `parallel_execution_enabled` | `int` | `0` | `1` (or `true`) runs the staging notebooks in parallel when there is more than one; any other value runs them one by one. |
@@ -404,12 +456,17 @@ same way; so a DQD load with this section must be `Incremental`, and `validate_a
 `Full`. With this section set, the run's
 watermark is the step's that reports for `hwm_column_name` (a `StagingTransformer` or
 `DQDTransformer` source, or a custom step that declares that column), even when it found none, as on
-a first run that staged nothing; it is then never taken from the writer or the target. A pipeline
-with no such step falls back to the first `hwm_after` and then to the target.
+a first run that staged nothing; it is then never taken from the writer or the target. With no
+such step, it is the target's latest `target_hwm_column` over this load's source system, rendered as `StagingTransformer` renders
+a staged value, at the cost of one `max` over the target; when the column is `null`, the target or
+the column is missing, the load takes its source system from the rows (`source_system_from_source`),
+or no row of this source system holds a value, it is `hwm_value`, held, with a warning in the log. It is never another column's value, such as a writer's load time, which fed back as
+`hwm_value` would skip older source rows (F252).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `hwm_column_name` | `str` | required | The source column the watermark is taken from, matched as the session matches names. `StagingTransformer` and `DQDTransformer` raise `ValueError` when the rows lack it. |
+| `target_hwm_column` | `str` or `null` | `hwm_column_name` | The target's column holding `hwm_column_name`'s values, read for the watermark when no step reports one; matched by name, then case-insensitively. Only this load's rows are read, those whose `source_system_column` holds `global_context.source_system`, when the target has that column; under `source_system_from_source` the watermark is held instead. `null` when the target does not keep them, such as a `dv_hub` or `dv_link`: the watermark is then held at `hwm_value`. A staging notebook does not receive it. Anything else that is not a non-empty string raises `ValueError`. |
 | `hwm_value` | `str` or number | none | The previous run's watermark. Unset on the first run. A number is reported as text. A boolean or an object raises `ValueError`, and so does, in a DQD load, a value that cannot be cast to the column's type. |
 
 Any other key raises `ValueError`, so the removed DQF's `hwmColumnName` is refused rather than
@@ -445,9 +502,9 @@ parameters that a custom transformer or the pipeline's control reads. The librar
 interprets it, and its values are any JSON. It is available to a step as `ctx.extensions_ctx`
 and to each staging notebook, whole, as that notebook's `extensions_context` section; a staging
 function that declares an `extensions_context` parameter is given it too. The object is
-read-only: it holds a deep copy of the section, so an assignment to it raises `TypeError`. Only
-the top level is protected; an object nested in a value is a plain `dict` that a step must not
-change. By convention, not enforced, namespace the top-level keys, such as `"acme.quality"`, so
+read-only: it holds a deep copy of the section, so an assignment to it raises `TypeError`, and so
+does a change to a `dict` or `list` nested in a value, at any depth; `to_dict()` is a mutable deep
+copy. By convention, not enforced, namespace the top-level keys, such as `"acme.quality"`, so
 two teams' steps do not collide. Keep the section small: it rides in every staging notebook's argument string, and the platform limits on that string are unchecked here. A large rule set belongs in a table or file, with its path in the section. A load without the section has an empty one. See
 [Write a custom transformer](../guides/write-a-custom-transformer.md).
 
@@ -470,8 +527,8 @@ step as `ctx.source_ctx`, which is `None` for a load without the section, and re
 declares the kind it reads as its class attribute `source_kind`, and `LoadOrchestrator` refuses a
 load context whose `source_context.kind` differs, before any source runs. The section is not
 handed to staging notebooks: a load with it has none. A landing load still carries
-`global_context.staging_table_path` and `scd_context.business_key_column`, which
-`GlobalContext` and `SCDContext` require even where nothing reads them (F219). The step reads its
+`global_context.staging_table_path` and `target_context.business_key_column`, which
+`GlobalContext` and `TargetContext` require even where nothing reads them (F219). The step reads its
 keys as `ctx.source_ctx["properties"]`:
 
 ```json
@@ -500,6 +557,27 @@ gives the staging function from there.
 | `data_engineering_lakehouse_path` | `str` | `""` | The data engineering lakehouse path; the value `{DataEngineeringLakehouse}` is replaced with. |
 | `to_dict` | method, `() -> dict` | none | Both paths, as a staging notebook receives them. |
 
+## Migrating from scd_context
+
+0.7.0 reads `target_context` and refuses `scd_context`. The refusal shows the section rewritten.
+To rewrite stored load contexts, run the library's converter where the pipeline keeps them:
+
+```python
+from spark_quick_start.orchestration import migrate_load_context
+
+with open("customer_load_context.json") as old:
+    migrated = migrate_load_context(old.read())  # a dict; json.dumps it back where it came from
+```
+
+`migrate_load_context` takes JSON text or a dict and returns a dict with `scd_context` rewritten
+as `target_context`; one with no `scd_context` comes back unchanged, and one with both raises
+`ValueError`. `migrate_scd_context` rewrites the section alone. The rewrite keeps the meaning:
+`scd_type` becomes `kind`, `scd2` when it was absent, the core keys stay at the top, and every
+other key goes under `properties`. A `null` under a key the kind does not read is left out, as
+`scd_context` ignored it. A key no kind reads, which `scd_context` accepted with a `UserWarning`
+and which had no effect, is dropped with a `UserWarning` naming it; under `landing`, which refused
+it, it is kept, and is still refused.
+
 ## Compatibility
 
 The load context is written by pipelines that do not change when the library is released, so
@@ -516,12 +594,13 @@ default or meaning in place; see its changelog entry when upgrading from 0.3.
 | An existing field or section accepts a value or key it refused | No |
 | New required field or section | Yes. An older load context fails validation. |
 | An existing field or section refuses a value or key it accepted | Yes. An older load context fails validation. |
-| Rename or move a field | Yes. The old spelling is refused, with a message naming the new one. |
+| Rename or move a field or section | Yes. The old spelling is refused, with a message naming the new one, as `scd_context` is. |
 | Remove a field or section | Yes, always. The old key is refused with a message naming the way on, as `dqf_context` is. |
 | Same field, new default or new meaning | Never made after 0.4.0. The old load context would parse and silently produce different output, and SCD history already written would stay wrong. The new behaviour gets a new field, the old field is refused with a migration message, as `parallel_execution_enabled` under `global_context` is, and the version is bumped as for any breaking change. |
 
 The other direction is not protected. A load context written for a newer release and run on an
 older one fails on a new key in `global_context`, `hwm_context` or `dqd_context`, which refuse
-keys they do not read. A new key in any other section, or a new top-level section, is ignored
-without a message, so the setting appears to be on and is not. Upgrade the library before the
+keys they do not read, and so does `target_context`, at its top level and under `properties`. A
+new key in any other section, or a new top-level
+section, is ignored without a message, so the setting appears to be on and is not. Upgrade the library before the
 pipeline that writes the new key.

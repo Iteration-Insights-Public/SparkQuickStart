@@ -150,7 +150,7 @@ def test_every_api_change_the_adversary_found_is_rendered() -> None:
         GlobalContext,
         LoadOrchestrator,
         PipelineState,
-        SCDContext,
+        TargetContext,
     )
     from spark_quick_start.orchestration.transformers import (
         AlwaysRunTransformer,
@@ -192,8 +192,8 @@ def test_every_api_change_the_adversary_found_is_rendered() -> None:
         "a template's call signature changed": (ProcessTransformer, "__call__", call_with_extra),
         "a context manager no longer one": (LogSession, "__enter__", _ABSENT),
         "a mapping no longer subscriptable": (ExtensionsContext, "__getitem__", _ABSENT),
-        "a property made cached": (SCDContext, "is_data_vault",
-                                   functools.cached_property(SCDContext.is_data_vault.fget)),
+        "a property made cached": (TargetContext, "is_data_vault",
+                                   functools.cached_property(TargetContext.is_data_vault.fget)),
         "a wrapped method's signature changed": (LoadOrchestrator, "run", functools.lru_cache(run_with_extra)),
     }
     assert MetricsChartTransformer.__bases__ == (AlwaysRunTransformer,)

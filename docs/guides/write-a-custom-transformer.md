@@ -96,8 +96,9 @@ someone extending the library. The step runs the same on every platform.
    `hwm_context`, the orchestrator takes the run's watermark from the first step in the pipeline
    whose `hwm_after` is set, so a step placed before the writer replaces the writer's watermark.
    With `hwm_context`, the first step whose `hwm_column` equals its `hwm_column_name` owns the
-   watermark even when its `hwm_after` is `None` (F138); the source step reports that column, so
-   `StagingTransformer` or `DQDTransformer` keeps it and your step's watermark is not used. Set
+   watermark even when its `hwm_after` is `None` (F138), and a step reporting any other column is
+   not used: with `StagingTransformer` or `DQDTransformer` as the source, that is the source
+   (F252). Set
    the attributes in `_run`, not only in the constructor. `hwm_after` only chooses which step's
    watermark is reported; it is not the proof that a step ran, which the counts below are.
 

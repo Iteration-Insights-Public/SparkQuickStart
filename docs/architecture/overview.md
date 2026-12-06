@@ -74,7 +74,10 @@ built, run, halted, wrapped, given their services and harvested is the
 The library is extended by composition, never by registration. A step of your own subclasses
 `SourceTransformer` or `ProcessTransformer` and is added to a pipeline in code; a source the
 library does not ship takes its settings from `source_context` and declares the kind it reads as
-`source_kind`, which the orchestrator checks before any source runs. `KeyMergeTransformer` writes
+`source_kind`, which the orchestrator checks before any source runs. A step that writes for some
+target kinds only declares them as `target_kinds`, a `frozenset` of `target_context.kind` values
+(`None`, the default, is every kind), checked at the same point, or, inside `.add_if()` or
+`.set_source()`, when the wrapper chooses the step. `KeyMergeTransformer` writes
 such a source to a landing table, the latest state of each key. A package that extends the
 library this way imports only its public API, which `tests/architecture/public_api.txt` pins; the
 library never names that package.

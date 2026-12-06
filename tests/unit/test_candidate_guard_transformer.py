@@ -8,8 +8,8 @@ from spark_quick_start.orchestration.models import (
     GlobalContext,
     LoggingContext,
     RuntimeContext,
-    SCDContext,
     StagingContext,
+    TargetContext,
 )
 from spark_quick_start.orchestration.transformers.base import LoadContext
 from spark_quick_start.orchestration.transformers.candidate_guard import CandidateGuardTransformer
@@ -19,7 +19,7 @@ from spark_quick_start.orchestration.transformers.candidate_version_guard import
 from spark_quick_start.orchestration.transformers.state import PipelineState
 
 
-def _make_ctx(scd_ctx: SCDContext) -> LoadContext:
+def _make_ctx(target_ctx: TargetContext) -> LoadContext:
     return LoadContext(
         global_ctx=GlobalContext({
             "id": "ent_1",
@@ -27,7 +27,7 @@ def _make_ctx(scd_ctx: SCDContext) -> LoadContext:
             "target_table_path": "/tmp/t", "staging_table_path": "/tmp/s",
         }),
         staging_ctx=StagingContext({}),
-        scd_ctx=scd_ctx,
+        target_ctx=target_ctx,
         runtime_ctx=RuntimeContext({
             "correlation_id": "c", "pipeline_name": "p", "application_name": "a",
             "serverless": is_serverless_session(),
@@ -37,7 +37,7 @@ def _make_ctx(scd_ctx: SCDContext) -> LoadContext:
 
 
 def _ctx():
-    return _make_ctx(SCDContext({"business_key_column": "id", "scd_type": "scd2"}))
+    return _make_ctx(TargetContext({'kind': 'scd2', 'business_key_column': 'id', 'properties': {}}))
 
 
 # ── unique keys pass through ──────────────────────────────────────────────────
@@ -258,7 +258,7 @@ def test_cache_released_when_the_action_raises(spark, monkeypatch):
     monkeypatch.setattr(DataFrame, "collect", _boom)
     ctx = _ctx()
     ctx = LoadContext(
-        global_ctx=ctx.global_ctx, staging_ctx=ctx.staging_ctx, scd_ctx=ctx.scd_ctx,
+        global_ctx=ctx.global_ctx, staging_ctx=ctx.staging_ctx, target_ctx=ctx.target_ctx,
         runtime_ctx=RuntimeContext({
             "correlation_id": "c", "pipeline_name": "p", "application_name": "a",
             "serverless": False,

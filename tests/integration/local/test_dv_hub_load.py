@@ -12,6 +12,7 @@ import pytest
 
 from spark_quick_start.adapters.local_adapter import LocalAdapter
 from spark_quick_start.orchestration import dv_hub_pipeline
+from spark_quick_start.orchestration.context_migration import migrate_scd_context
 
 
 @pytest.fixture(autouse=True)
@@ -35,7 +36,7 @@ def _context(root, source_system, load_timestamp=None, **scd):
         "global_context": {"id": "ent_1", "entity_name": "Customer", "source_system": source_system,
                            "target_table_path": f"{root}/vault/customer_h", "staging_table_path": f"{root}/unused",
                            **({"load_timestamp": load_timestamp} if load_timestamp else {})},
-        "scd_context": {"scd_type": "dv_hub", "business_key_column": "HashKey", **scd},
+        "target_context": migrate_scd_context({"scd_type": "dv_hub", "business_key_column": "HashKey", **scd}),
         "runtime_context": {"correlation_id": f"run-{source_system}", "pipeline_name": "customer_h",
                             "application_name": "vault"},
         "logging_context": {"logging_level": "INFO", "log_file_name": "customer_h", "log_file_dir": f"{root}/logs"},

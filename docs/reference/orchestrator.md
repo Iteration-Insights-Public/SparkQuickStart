@@ -60,7 +60,7 @@ with `early_exit` true and no merge stage.
 
 ## `dv_hub_pipeline`
 
-A Data Vault hub load (`scd_context.scd_type` `dv_hub`): the source is `DQDTransformer` when the
+A Data Vault hub load (`target_context.kind` `dv_hub`): the source is `DQDTransformer` when the
 load context has a `dqd_context`, `StagingTransformer` otherwise, then
 `StagedKeyGuardTransformer`, `DVHubTargetTransformer` and `DVHubWriterTransformer`. No candidate
 guard: the staged-key guard already refuses a key staged twice, and a hub has no change
@@ -68,7 +68,7 @@ classification.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
-| `load_context_json` | `str` | required | As for `LoadOrchestrator`; its `scd_context.scd_type` must be `dv_hub`. |
+| `load_context_json` | `str` | required | As for `LoadOrchestrator`; its `target_context.kind` must be `dv_hub`. |
 | `spark` | `SparkSession` | required | As for `LoadOrchestrator`. |
 | `adapter` | `PlatformAdapter \| None` | `None` | As for `LoadOrchestrator`. Keyword-only, as are the rest. |
 | `platform` | `str` | `"fabric"` | As for `LoadOrchestrator`. |
@@ -78,13 +78,13 @@ classification.
 
 ## `dv_link_pipeline`
 
-A Data Vault link load (`scd_type` `dv_link`, with `link_hub_key_columns`): the source as for
+A Data Vault link load (`kind` `dv_link`, with `properties.link_hub_key_columns`): the source as for
 `dv_hub_pipeline`, then `StagedKeyGuardTransformer`, which also refuses a NULL or empty hub key,
 `DVLinkTargetTransformer` and `DVLinkWriterTransformer`. No candidate guard, as in the hub.
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
-| `load_context_json` | `str` | required | As for `LoadOrchestrator`; its `scd_context.scd_type` must be `dv_link`. |
+| `load_context_json` | `str` | required | As for `LoadOrchestrator`; its `target_context.kind` must be `dv_link`. |
 | `spark` | `SparkSession` | required | As for `LoadOrchestrator`. |
 | `adapter` | `PlatformAdapter \| None` | `None` | As for `LoadOrchestrator`. Keyword-only, as are the rest. |
 | `platform` | `str` | `"fabric"` | As for `LoadOrchestrator`. |
@@ -94,7 +94,7 @@ A Data Vault link load (`scd_type` `dv_link`, with `link_hub_key_columns`): the 
 
 ## `dv_satellite_pipeline`
 
-A Data Vault satellite load (`scd_context.scd_type` `dv_satellite`): the source as for
+A Data Vault satellite load (`target_context.kind` `dv_satellite`): the source as for
 `dv_hub_pipeline`, then `StagedKeyGuardTransformer`; `DVSatelliteTargetTransformer` for a `Full`
 load and `DVSatelliteIncrementalTargetTransformer` otherwise, each inside `.add_if()`;
 `DVSatelliteChangeDetectorTransformer`; `DVSatelliteWriterTransformer`. No candidate guard: with
@@ -102,7 +102,7 @@ one staged row and one latest satellite row per key, the detector cannot emit a 
 
 | Parameter | Type | Default | Meaning |
 |---|---|---|---|
-| `load_context_json` | `str` | required | As for `LoadOrchestrator`; its `scd_context.scd_type` must be `dv_satellite`. |
+| `load_context_json` | `str` | required | As for `LoadOrchestrator`; its `target_context.kind` must be `dv_satellite`. |
 | `spark` | `SparkSession` | required | As for `LoadOrchestrator`. |
 | `adapter` | `PlatformAdapter \| None` | `None` | As for `LoadOrchestrator`. Keyword-only, as are the rest. |
 | `platform` | `str` | `"fabric"` | As for `LoadOrchestrator`. |

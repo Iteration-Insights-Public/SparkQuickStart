@@ -8,6 +8,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from _frames import only_partition_probe
 
+from spark_quick_start.orchestration.context_migration import migrate_scd_context
+
 # Stub delta so import succeeds without a real Spark session
 if "delta" not in sys.modules:
     _d = types.ModuleType("delta")
@@ -27,8 +29,8 @@ from spark_quick_start.orchestration.models import (
     GlobalContext,
     LoggingContext,
     RuntimeContext,
-    SCDContext,
     StagingContext,
+    TargetContext,
 )
 from spark_quick_start.orchestration.transformers.base import LoadContext, ProcessTransformer
 from spark_quick_start.orchestration.transformers.state import PipelineState
@@ -45,7 +47,7 @@ def _ctx(**scd_overrides):
         global_ctx=GlobalContext({"id": "ent_1", "entity_name": "E", "source_system": "S",
                                    "target_table_path": "/t", "staging_table_path": "/s"}),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext(scd_data),
+        target_ctx=TargetContext(migrate_scd_context(scd_data)),
         runtime_ctx=RuntimeContext({"correlation_id": "c1", "pipeline_name": "p", "application_name": "a"}),
         logging_ctx=LoggingContext({}),
     )

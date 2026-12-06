@@ -77,7 +77,7 @@ platform; a staging notebook can be run as a file only if it is a Fabric noteboo
                },
            },
            "staging_context": {"stages": [{"nb_name": "NB_Stage_Customer"}]},
-           "scd_context": {"business_key_column": "customer_id"},
+           "target_context": {"kind": "scd2", "business_key_column": "customer_id", "properties": {}},
            "runtime_context": {"correlation_id": "test-1", "pipeline_name": "customer", "application_name": "crm"},
            "logging_context": {"logging_level": "INFO", "log_file_name": "customer_load", "log_file_dir": f"{tmp_path}/logs"},
        })

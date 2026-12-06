@@ -48,11 +48,14 @@ def _make_ctx() -> MagicMock:
     ctx.global_ctx.entity_name = "TestEntity"
     ctx.logging_ctx = MagicMock()
     ctx.global_ctx.staging_ctx = MagicMock()
-    ctx.global_ctx.scd_ctx = MagicMock()
+    ctx.global_ctx.target_ctx = MagicMock()
     ctx.global_ctx.runtime_ctx = MagicMock()
     ctx.global_ctx.logging_ctx = MagicMock()
     ctx.staging_ctx = MagicMock()
-    ctx.scd_ctx = MagicMock()
+    ctx.target_ctx = MagicMock()
+    # No hwm_context unless a test sets one: a MagicMock here is an hwm_context no step reports
+    # for, which takes the watermark from the target or holds it (F252).
+    ctx.hwm_ctx = None
     return ctx
 
 
@@ -110,6 +113,7 @@ def test_run_harvests_scd_metrics():
     assert result.metrics['updated_count'] == 3
     assert result.metrics['hwm_value_before'] == "2024-01"
     assert result.metrics['hwm_value_after'] == "2024-02"
+    assert result.metrics['hwm_column'] == "scdEffectiveFrom"  # F252: the writer's column
 
 
 def test_run_harvests_append_only_metrics():
@@ -155,7 +159,7 @@ def _make_load_ctx() -> MagicMock:
     ctx = MagicMock()
     ctx.global_ctx = MagicMock()
     ctx.staging_ctx = MagicMock()
-    ctx.scd_ctx = MagicMock()
+    ctx.target_ctx = MagicMock()
     ctx.runtime_ctx = MagicMock()
     ctx.logging_ctx = MagicMock()
     return ctx
@@ -279,7 +283,9 @@ def test_run_pipeline_raises_on_exploding_transformer():
             "target_table_path": "/t", "staging_table_path": "/s",
         },
         "staging_context": {},
-        "scd_context": {"business_key_column": "id", "effective_from_column": "ef", "scd_type": "scd1"},
+        "target_context": {'kind': 'scd1',
+                        'business_key_column': 'id',
+                        'properties': {'effective_from_column': 'ef'}},
         "runtime_context": {},
         "logging_context": {},
     }))
@@ -339,10 +345,10 @@ def test_the_quality_step_halts_the_chain_on_zero_candidates(spark):
     ctx = _make_ctx()
     # Real column names, because the source template validates required SCD columns and
     # the guard groups by two of them — a MagicMock name fails both.
-    ctx.scd_ctx.business_key_column = "id"
-    ctx.scd_ctx.source_system_column = "scdSourceSystem"
-    ctx.scd_ctx.deleted_flag_column = "scdDeletedFlag"
-    ctx.scd_ctx.source_system_from_source = False
+    ctx.target_ctx.business_key_column = "id"
+    ctx.target_ctx.source_system_column = "scdSourceSystem"
+    ctx.target_ctx.deleted_flag_column = "scdDeletedFlag"
+    ctx.target_ctx.source_system_from_source = False
     ctx.runtime_ctx.serverless = True
 
     orch = _make_orchestrator()

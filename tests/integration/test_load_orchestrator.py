@@ -76,7 +76,7 @@ def _ctx_json(
             "staging_table_schema": {"type": "struct", "fields": []},
         },
         "staging_context": {"stages": stages},
-        "scd_context": {"business_key_column": "id"},
+        "target_context": {'kind': 'scd2', 'business_key_column': 'id', 'properties': {}},
         "runtime_context": {
             "correlation_id": "corr-xyz",
             "pipeline_name": "PL_Person",
@@ -102,7 +102,7 @@ def _empty_stages_json() -> str:
             "staging_table_path": "/s",
         },
         "staging_context": {"stages": []},
-        "scd_context": {"business_key_column": "id"},
+        "target_context": {'kind': 'scd2', 'business_key_column': 'id', 'properties': {}},
         "runtime_context": {
             "correlation_id": "c",
             "pipeline_name": "P",
@@ -212,9 +212,9 @@ class TestLoadOrchestratorRun:
             mock_ctx.global_ctx.staging_table_path = "/tmp/stage"
             mock_ctx.global_ctx.source_system = "SRC"
             mock_ctx.global_ctx.staging_table_schema = {}
-            mock_ctx.scd_ctx.scd_type = "scd2"
-            mock_ctx.scd_ctx.business_key_column = "id"
-            mock_ctx.scd_ctx.load_type = "Incremental"
+            mock_ctx.target_ctx.kind = "scd2"
+            mock_ctx.target_ctx.business_key_column = "id"
+            mock_ctx.target_ctx.load_type = "Incremental"
             mock_ctx.staging_ctx.stages = [{"nb_name": "NB_Stage_Person"}]
             mock_ctx.hwm_ctx = None
             MockCtxMgr.return_value = mock_ctx
@@ -349,9 +349,9 @@ class TestLoadOrchestratorRun:
             mock_ctx.global_ctx.staging_table_path = "/tmp/stage"
             mock_ctx.global_ctx.source_system = "SRC"
             mock_ctx.global_ctx.staging_table_schema = {}
-            mock_ctx.scd_ctx.scd_type = "scd2"
-            mock_ctx.scd_ctx.business_key_column = "id"
-            mock_ctx.scd_ctx.load_type = "Incremental"
+            mock_ctx.target_ctx.kind = "scd2"
+            mock_ctx.target_ctx.business_key_column = "id"
+            mock_ctx.target_ctx.load_type = "Incremental"
             mock_ctx.staging_ctx.stages = [{"nb_name": "NB_Stage_Person"}]
             mock_ctx.hwm_ctx = None
             MockCtxMgr.return_value = mock_ctx
@@ -388,7 +388,7 @@ class TestLoadOrchestratorRun:
         wrapper = ConditionalSourceTransformer(
             predicate=True, source_if_true=wrapped_source, source_if_false=MagicMock(spec=SourceTransformer),
         )
-        wrapper.selected_source = wrapped_source  # what _produce() would have set
+        wrapper._active = wrapped_source  # what produce() would have recorded (F247)
 
         # SCD transformer registered after the source — must NOT win, since the
         # source (position 0) takes priority when it has a real hwm_after.
@@ -414,9 +414,9 @@ class TestLoadOrchestratorRun:
             mock_ctx.global_ctx.staging_table_path = "/tmp/stage"
             mock_ctx.global_ctx.source_system = "SRC"
             mock_ctx.global_ctx.staging_table_schema = {}
-            mock_ctx.scd_ctx.scd_type = "scd2"
-            mock_ctx.scd_ctx.business_key_column = "id"
-            mock_ctx.scd_ctx.load_type = "Incremental"
+            mock_ctx.target_ctx.kind = "scd2"
+            mock_ctx.target_ctx.business_key_column = "id"
+            mock_ctx.target_ctx.load_type = "Incremental"
             mock_ctx.staging_ctx.stages = [{"nb_name": "NB_Stage_Person"}]
             mock_ctx.hwm_ctx = None
             MockCtxMgr.return_value = mock_ctx
@@ -470,6 +470,8 @@ class TestLoadOrchestratorRun:
         actually_ran.hwm_after = "2026-08-27 13:58:36.071802"
         actually_ran.hwm_column = "scdEffectiveFrom"
         actually_ran_wrapper = ConditionalTransformer(predicate=True, transformer=actually_ran)
+        # What the wrapper's call would have recorded: which branch ran is its active_step() (F247).
+        actually_ran_wrapper._active = actually_ran
 
         orch = self._make_orch(_ctx_json())
         orch._transformers = [never_ran_wrapper, actually_ran_wrapper]
@@ -486,9 +488,9 @@ class TestLoadOrchestratorRun:
             mock_ctx.global_ctx.staging_table_path = "/tmp/stage"
             mock_ctx.global_ctx.source_system = "SRC"
             mock_ctx.global_ctx.staging_table_schema = {}
-            mock_ctx.scd_ctx.scd_type = "scd2"
-            mock_ctx.scd_ctx.business_key_column = "id"
-            mock_ctx.scd_ctx.load_type = "Incremental"
+            mock_ctx.target_ctx.kind = "scd2"
+            mock_ctx.target_ctx.business_key_column = "id"
+            mock_ctx.target_ctx.load_type = "Incremental"
             mock_ctx.staging_ctx.stages = [{"nb_name": "NB_Stage_Person"}]
             mock_ctx.hwm_ctx = None
             MockCtxMgr.return_value = mock_ctx
@@ -549,7 +551,7 @@ class TestLoadOrchestratorRun:
             mock_ctx.global_ctx.target_table_path = "/tmp/target"
             mock_ctx.global_ctx.staging_table_path = "/tmp/stage"
             mock_ctx.global_ctx.staging_table_schema = {}
-            mock_ctx.scd_ctx.business_key_column = "id"
+            mock_ctx.target_ctx.business_key_column = "id"
             mock_ctx.staging_ctx.stages = [{"nb_name": "NB_Stage_Person"}]
             mock_ctx.hwm_ctx = None
             MockCtxMgr.return_value = mock_ctx
@@ -631,11 +633,11 @@ class TestLoadOrchestratorRun:
             mock_ctx.global_ctx.staging_table_path = "/tmp/stage"
             mock_ctx.global_ctx.source_system = "SRC"
             mock_ctx.global_ctx.staging_table_schema = {}
-            mock_ctx.scd_ctx.scd_type = "scd2"
-            mock_ctx.scd_ctx.business_key_column = "id"
-            mock_ctx.scd_ctx.deleted_flag_column = "scdDeletedFlag"
-            mock_ctx.scd_ctx.source_system_from_source = False
-            mock_ctx.scd_ctx.load_type = "Incremental"
+            mock_ctx.target_ctx.kind = "scd2"
+            mock_ctx.target_ctx.business_key_column = "id"
+            mock_ctx.target_ctx.deleted_flag_column = "scdDeletedFlag"
+            mock_ctx.target_ctx.source_system_from_source = False
+            mock_ctx.target_ctx.load_type = "Incremental"
             mock_ctx.staging_ctx.stages = [{"nb_name": "NB_Stage_Person"}]
             mock_ctx.hwm_ctx = None
             MockCtxMgr.return_value = mock_ctx
@@ -704,11 +706,11 @@ class TestLoadOrchestratorRun:
             mock_ctx.global_ctx.staging_table_path = "/tmp/stage"
             mock_ctx.global_ctx.source_system = "SRC"
             mock_ctx.global_ctx.staging_table_schema = {}
-            mock_ctx.scd_ctx.scd_type = "scd2"
-            mock_ctx.scd_ctx.business_key_column = "id"
-            mock_ctx.scd_ctx.deleted_flag_column = "scdDeletedFlag"
-            mock_ctx.scd_ctx.source_system_from_source = False
-            mock_ctx.scd_ctx.load_type = "Incremental"
+            mock_ctx.target_ctx.kind = "scd2"
+            mock_ctx.target_ctx.business_key_column = "id"
+            mock_ctx.target_ctx.deleted_flag_column = "scdDeletedFlag"
+            mock_ctx.target_ctx.source_system_from_source = False
+            mock_ctx.target_ctx.load_type = "Incremental"
             mock_ctx.staging_ctx.stages = [{"nb_name": "NB_Stage_Person"}]
             mock_ctx.hwm_ctx = None
             MockCtxMgr.return_value = mock_ctx
@@ -753,15 +755,9 @@ class TestLoadOrchestratorRun:
         )
         assert result.metrics["updated_count"] == 3
 
-    def test_run_pipeline_injects_ctx_manager_into_transformers_that_declare_it(self):
-        """StagingTransformer's _ctx_manager is wired by the pipeline runner, not __init__.
-
-        It is the only injected service that is conditional — set on transformers
-        that declare the attribute and skipped for the rest — and it is what
-        StagingTransformer calls build_staging_phase_context() on. Nothing
-        exercised this path, so a source needing the manager could have been
-        handed None by any refactor of the injection loop.
-        """
+    def test_run_pipeline_no_longer_injects_ctx_manager(self):
+        """F247 removed the `_ctx_manager` injection that F254 deprecated: a step declaring it
+        keeps its own value, and the services still land."""
         import types as _types
 
         from spark_quick_start.orchestration.metrics import StageMetricsCollector
@@ -783,16 +779,16 @@ class TestLoadOrchestratorRun:
         orch.add(source)
 
         ctx = MagicMock()
-        ctx.scd_ctx.business_key_column = "id"
-        ctx.scd_ctx.deleted_flag_column = "scdDeletedFlag"
-        ctx.scd_ctx.source_system_from_source = False
+        ctx.target_ctx.business_key_column = "id"
+        ctx.target_ctx.deleted_flag_column = "scdDeletedFlag"
+        ctx.target_ctx.source_system_from_source = False
         ctx.runtime_ctx.capture_partitions = False
         ctx.runtime_ctx.capture_row_counts = False
         ctx.runtime_ctx.capture_plans = False
 
         orch._run_pipeline(ctx, MagicMock(), StageMetricsCollector())
 
-        assert source._ctx_manager is ctx, "the context manager never reached the source"
+        assert source._ctx_manager is None, "the context manager is no longer injected"
         # The unconditional services land too.
         assert source._adapter is orch._adapter
 
@@ -842,7 +838,7 @@ def test_an_scd_step_in_a_data_vault_load_is_refused_before_the_source_runs():
             raise AssertionError("the source ran")
 
     raw = json.loads(_ctx_json())
-    raw["scd_context"] = {"business_key_column": "HashKey", "scd_type": "dv_satellite"}
+    raw["target_context"] = {"kind": "dv_satellite", "business_key_column": "HashKey", "properties": {}}
 
     def _run(*steps):
         orch = LoadOrchestrator(json.dumps(raw), MagicMock(), adapter=MockPlatformAdapter())
@@ -864,3 +860,126 @@ def test_an_scd_step_in_a_data_vault_load_is_refused_before_the_source_runs():
     skipped = _run(_RecordingSource(), ConditionalTransformer(False, SCDChangeDetectorTransformer()))
     assert _RecordingSource.produced, "a step in a disabled branch must not block the load"
     assert "the source ran" in skipped.error_details["error_message"]
+
+
+# ============================================================================
+# F259 step 6 — target_kinds at composition; the old step attributes are refused
+# ============================================================================
+
+def _composition_run(kind, *steps):
+    raw = json.loads(_ctx_json())
+    raw["target_context"] = {"kind": kind, "business_key_column": "HashKey", "properties": {}}
+    orch = LoadOrchestrator(json.dumps(raw), MagicMock(), adapter=MockPlatformAdapter())
+    for step in steps:
+        orch.add(step)
+    with patch("spark_quick_start.orchestration.load_pipeline.log_runtime"):
+        return orch.run()
+
+
+def _never_source():
+    from spark_quick_start.orchestration.transformers import SourceTransformer
+
+    class _Source(SourceTransformer):
+        produced = False
+
+        def _produce(self, ctx):
+            type(self).produced = True
+            raise AssertionError("the source ran")
+
+    return _Source()
+
+
+@pytest.mark.parametrize(("attribute", "value", "equivalent"), [
+    ("scd_style_only", True, "target_kinds = frozenset({'scd1', 'scd2'})"),
+    ("data_vault_style", "dv_hub", "target_kinds = frozenset({'dv_hub'})"),
+    ("required_scd_type", "landing", "target_kinds = frozenset({'landing'})"),
+    ("data_vault_style", None, "nothing: remove it"),
+    ("required_scd_type", None, "nothing: remove it"),
+    ("scd_style_only", False, "nothing: remove it"),
+])
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_a_step_with_an_old_attribute_is_refused_naming_its_target_kinds(attribute, value, equivalent, wrapped):
+    from spark_quick_start.orchestration.transformers import (
+        ConditionalTransformer,
+        ProcessTransformer,
+    )
+
+    step = type("MyStep", (ProcessTransformer,), {attribute: value, "_run": lambda self, state, ctx: state})()
+    source = _never_source()
+    result = _composition_run("scd2", source, ConditionalTransformer(False, step) if wrapped else step)
+    assert result.status == "error"
+    message = result.error_details["error_message"]
+    assert "MyStep" in message and attribute in message and equivalent in message, message
+    assert not type(source).produced
+
+
+def test_a_step_of_another_kind_is_refused_by_its_target_kinds_before_the_source_runs():
+    from spark_quick_start.orchestration.transformers import ProcessTransformer
+
+    step = type("MyHubStep", (ProcessTransformer,), {"target_kinds": frozenset({"dv_hub"}),
+                                                     "_run": lambda self, state, ctx: state})()
+    source = _never_source()
+    result = _composition_run("scd2", source, step)
+    assert result.status == "error"
+    assert "MyHubStep: target_context.kind is 'scd2'; this step is for 'dv_hub' loads only" in \
+        result.error_details["error_message"]
+    assert not type(source).produced
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_a_step_a_wrapper_runs_is_refused_by_its_target_kinds_when_chosen(nested):
+    """F259 owner decision B: inside .add_if() the step is checked when the wrapper runs it."""
+    from spark_quick_start.orchestration.transformers import (
+        ConditionalTransformer,
+        ProcessTransformer,
+    )
+
+    class _Hub(ProcessTransformer):
+        target_kinds = frozenset({"dv_hub"})
+        ran = False
+
+        def _run(self, state, ctx):
+            type(self).ran = True
+            return state
+
+    from spark_quick_start.orchestration.transformers import SourceTransformer
+    from spark_quick_start.orchestration.transformers.state import PipelineState
+
+    class _Source(SourceTransformer):
+        def _produce(self, ctx):
+            frame = MagicMock()
+            frame.columns = ["HashKey", "scdSourceSystem"]
+            return PipelineState(df=frame)
+
+    def wrapped(cond):
+        inner = ConditionalTransformer(cond, _Hub())
+        return ConditionalTransformer(True, inner) if nested else inner
+
+    skipped = _composition_run("scd2", _Source(), wrapped(False))
+    chosen = _composition_run("scd2", _Source(), wrapped(True))
+    assert "_Hub" not in str(skipped.error_details or ""), skipped.error_details
+    assert chosen.status == "error"
+    assert "_Hub: target_context.kind is 'scd2'; this step is for 'dv_hub' loads only" in \
+        chosen.error_details["error_message"]
+    assert not _Hub.ran
+
+
+def test_a_source_set_source_chooses_is_refused_by_its_target_kinds():
+    from spark_quick_start.orchestration.transformers import (
+        ConditionalSourceTransformer,
+        SourceTransformer,
+    )
+
+    class _LandingSource(SourceTransformer):
+        target_kinds = frozenset({"landing"})
+        produced = False
+
+        def _produce(self, ctx):
+            type(self).produced = True
+            raise AssertionError("the source ran")
+
+    result = _composition_run("scd2", ConditionalSourceTransformer(lambda ctx: True, _LandingSource(), _never_source()))
+    assert result.status == "error"
+    assert "_LandingSource: target_context.kind is 'scd2'; this step is for 'landing' loads only" in \
+        result.error_details["error_message"]
+    assert not _LandingSource.produced

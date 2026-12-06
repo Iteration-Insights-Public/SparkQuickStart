@@ -99,3 +99,5 @@ data/IoT_/
 
 # The owner's external release review; never committed (2026-10-15 public-release-readiness decision)
 Quick Start GitHub Release Recommendations.*
+reference_design/databricks/iterationinsightsdemo.env
+reference_design/fabric/sparkdatahouse.env

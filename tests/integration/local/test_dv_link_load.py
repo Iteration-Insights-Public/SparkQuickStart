@@ -16,6 +16,7 @@ from pyspark.sql import functions as F
 
 from spark_quick_start.adapters.local_adapter import LocalAdapter
 from spark_quick_start.orchestration import dv_hub_pipeline, dv_link_pipeline, dv_satellite_pipeline
+from spark_quick_start.orchestration.context_migration import migrate_scd_context
 
 
 @pytest.fixture(autouse=True)
@@ -47,7 +48,7 @@ def _context(root, source, table, scd, selection, bronze):
     return json.dumps({
         "global_context": {"id": "ent_1", "entity_name": "OrderLine", "source_system": source,
                            "target_table_path": f"{root}/vault/{table}", "staging_table_path": f"{root}/unused"},
-        "scd_context": scd,
+        "target_context": migrate_scd_context(scd),
         "runtime_context": {"correlation_id": f"run-{source}", "pipeline_name": table, "application_name": "vault"},
         "logging_context": {"logging_level": "INFO", "log_file_name": table, "log_file_dir": f"{root}/logs"},
         "dqd_context": {"source_kind": "delta", "source_identifier": f"{root}/bronze/{source}/{bronze}",

@@ -33,7 +33,7 @@ def _context(root: Path, **runtime: object) -> str:
         "global_context": {"id": "cust_1", "entity_name": "Customer", "source_system": "CRM",
                            "target_table_path": f"{root}/silver/customer",
                            "staging_table_path": f"{root}/staging"},
-        "scd_context": {"business_key_column": "id"},
+        "target_context": {'kind': 'scd2', 'business_key_column': 'id', 'properties': {}},
         "runtime_context": {"correlation_id": "c1", "pipeline_name": "p", "application_name": "a",
                             **runtime},
         "logging_context": {"logging_level": "INFO", "log_file_name": "n", "log_file_dir": f"{root}/logs"},

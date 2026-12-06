@@ -87,11 +87,12 @@ def _target_latest(adapter: PlatformAdapter | None, spark: SparkSession | None, 
         raise ValueError("global_context.target_table_path is required for a Data Vault load")
     if not adapter.delta_table_exists(spark, target):
         return None
-    s = ctx.scd_ctx
+    # The style's own view (F249): a Data Vault step cannot read an SCD field.
+    k, s = ctx.target_ctx.core, ctx.target_ctx.data_vault_config("_target_latest")
     satellite = adapter.read_delta(spark, target)
     if batch is not None:
-        satellite = satellite.join(batch.select(s.business_key_column).distinct(), s.business_key_column, "left_semi")
-    return latest_rows(satellite, s.business_key_column, s.load_ts_column)
+        satellite = satellite.join(batch.select(k.business_key_column).distinct(), k.business_key_column, "left_semi")
+    return latest_rows(satellite, k.business_key_column, s.load_ts_column)
 
 
 class DVSatelliteTargetTransformer(ProcessTransformer):
@@ -104,10 +105,10 @@ class DVSatelliteTargetTransformer(ProcessTransformer):
     `state.target_exists` is False (F28).
     """
 
-    data_vault_style = _STYLE
+    target_kinds = frozenset({_STYLE})
 
     def _run(self, state: PipelineState, ctx: LoadContext) -> PipelineState:
-        ctx.scd_ctx.require_data_vault_style(type(self).__name__, _STYLE)
+        ctx.target_ctx.require_kind(type(self).__name__, frozenset({_STYLE}))
         frame = _target_latest(self._adapter, self._spark, ctx, batch=None)
         return state.with_target(frame)
 
@@ -120,12 +121,12 @@ class DVSatelliteIncrementalTargetTransformer(ProcessTransformer):
     `SCDIncrementalTargetTableTransformer` does.
     """
 
-    data_vault_style = _STYLE
+    target_kinds = frozenset({_STYLE})
 
     def _run(self, state: PipelineState, ctx: LoadContext) -> PipelineState:
-        s = ctx.scd_ctx
-        s.require_data_vault_style(type(self).__name__, _STYLE)
-        if s.load_type == "Full":
+        # The style's own view (F249): a Data Vault step cannot read an SCD field.
+        k, s = ctx.target_ctx.core, ctx.target_ctx.data_vault_config(type(self).__name__, _STYLE)
+        if k.load_type == "Full":
             raise ValueError(
                 f"{type(self).__name__} reads only the batch's keys, and a Full load needs every "
                 "key's latest row to find the ones absent from the source: use "
@@ -160,13 +161,13 @@ class DVSatelliteChangeDetectorTransformer(ProcessTransformer):
     column typed differently in the staged rows and the satellite is refused, from the schemas.
     """
 
-    data_vault_style = _STYLE
+    target_kinds = frozenset({_STYLE})
 
     def _run(self, state: PipelineState, ctx: LoadContext) -> PipelineState:
-        s = ctx.scd_ctx
-        s.require_data_vault_style(type(self).__name__, _STYLE)
+        # The style's own view (F249): a Data Vault step cannot read an SCD field.
+        k, s = ctx.target_ctx.core, ctx.target_ctx.data_vault_config(type(self).__name__, _STYLE)
         assert self._spark is not None
-        key, ss, flag = s.business_key_column, s.source_system_column, s.deleted_flag_column
+        key, ss, flag = k.business_key_column, k.source_system_column, s.deleted_flag_column
         written = [s.hash_column, s.load_ts_column, s.load_end_ts_column]
 
         staged = state.df
@@ -176,7 +177,7 @@ class DVSatelliteChangeDetectorTransformer(ProcessTransformer):
                 f"{type(self).__name__}: the staged DataFrame carries {collisions}, which the load "
                 "writes itself. Remove them upstream."
             )
-        required = [key, s.source_deleted_flag_column, ss if s.source_system_from_source else None]
+        required = [key, s.source_deleted_flag_column, ss if k.source_system_from_source else None]
         missing = [c for c in required if c is not None and c not in staged.columns]
         if missing:
             raise ValueError(
@@ -192,8 +193,8 @@ class DVSatelliteChangeDetectorTransformer(ProcessTransformer):
         is_signalled = (F.coalesce(F.col(signal) == F.lit(s.source_deleted_flag_value), F.lit(False))
                         if signal else F.lit(False))
 
-        src = staged if s.source_system_from_source else staged.withColumn(ss, F.lit(ctx.global_ctx.source_system))
-        unhashed = ({key, ss, s.row_key_column, s.correlation_id_column, s.pipeline_run_id_column}
+        src = staged if k.source_system_from_source else staged.withColumn(ss, F.lit(ctx.global_ctx.source_system))
+        unhashed = ({key, ss, s.row_key_column, k.correlation_id_column, s.pipeline_run_id_column}
                     | set(written) | control | set(s.exclude_from_hash))
         hashed = sorted(c for c in src.columns if c not in unhashed)
         src = src.withColumn(s.hash_column, hash_hex(hashed, hash_settings(s, self._spark)))
@@ -217,7 +218,7 @@ class DVSatelliteChangeDetectorTransformer(ProcessTransformer):
 
         # Both delete paths are rows of the latest satellite row, the live ones only.
         tgt_live = tgt.filter(~F.col(flag).eqNullSafe(F.lit(s.deleted_flag_value)))
-        if s.load_type == "Full" and src.isEmpty() and not tgt_live.isEmpty():
+        if k.load_type == "Full" and src.isEmpty() and not tgt_live.isEmpty():
             raise ValueError(
                 f"{type(self).__name__}: Full load aborted, the source has 0 rows and the satellite "
                 "has live keys: every one would be recorded deleted. Fix staging before re-running."
@@ -235,9 +236,9 @@ class DVSatelliteChangeDetectorTransformer(ProcessTransformer):
 
         signalled = src.filter(is_signalled).select(key, ss)
         deletes = tgt_live.drop(ss).join(signalled, key, "inner")
-        if s.load_type == "Full":
+        if k.load_type == "Full":
             absent = tgt_live.join(src.select(key), key, "left_anti")
-            if not s.source_system_from_source:
+            if not k.source_system_from_source:
                 absent = absent.withColumn(ss, F.lit(ctx.global_ctx.source_system))
             deletes = deletes.unionByName(absent.select(*deletes.columns))
         # Matched by name case-insensitively, as Spark and Delta match them; a staged column the
@@ -291,7 +292,7 @@ class DVSatelliteWriterTransformer(ProcessTransformer):
     target step's; and one read of the commit's metrics.
     """
 
-    data_vault_style = _STYLE
+    target_kinds = frozenset({_STYLE})
 
     def __init__(self) -> None:
         self.inserted: int | None = None  # None until _run sets it (F117)
@@ -304,8 +305,8 @@ class DVSatelliteWriterTransformer(ProcessTransformer):
         from spark_quick_start.logger import OrchestratorLogger
         logger = self._logger or OrchestratorLogger()
 
-        s = ctx.scd_ctx
-        s.require_data_vault_style(type(self).__name__, _STYLE)
+        # The style's own view (F249): a Data Vault step cannot read an SCD field.
+        k, s = ctx.target_ctx.core, ctx.target_ctx.data_vault_config(type(self).__name__, _STYLE)
         assert self._adapter is not None and self._spark is not None
         spark, adapter = self._spark, self._adapter
         target = ctx.global_ctx.target_table_path
@@ -320,7 +321,7 @@ class DVSatelliteWriterTransformer(ProcessTransformer):
         rows = stamp_data_vault_columns(rows, ctx, load_ts)
 
         pre_version, created = execute_dv_insert_only(
-            spark, target, rows, [s.business_key_column, s.load_ts_column], adapter, logger, retry=False,
+            spark, target, rows, [k.business_key_column, s.load_ts_column], adapter, logger, retry=False,
             target_exists=state.target_exists)
         if created:
             self.inserted = capture_write_statistics(spark, target, pre_version, adapter, logger)

@@ -77,7 +77,7 @@ class CandidateGuardTransformer(ProcessTransformer):
         from spark_quick_start.logger import OrchestratorLogger
         logger = self._logger or OrchestratorLogger()
 
-        s = ctx.scd_ctx
+        s = ctx.target_ctx
         bk = s.business_key_column
         ss = s.source_system_column
         change_type_col = CHANGE_TYPE

@@ -101,7 +101,7 @@ def dv_hub_pipeline(
     The source is the load context's `dqd_context` when it has one, its staging notebooks
     otherwise; then `StagedKeyGuardTransformer`, which refuses a key staged twice, NULL or
     empty before anything is written; `DVHubTargetTransformer`; `DVHubWriterTransformer`.
-    The load context's `scd_context.scd_type` must be `dv_hub`. Keyword arguments go to
+    The load context's `target_context.kind` must be `dv_hub`. Keyword arguments go to
     LoadOrchestrator unchanged.
     """
     from spark_quick_start.orchestration.orchestrator import LoadOrchestrator
@@ -145,7 +145,7 @@ def dv_link_pipeline(
     As `dv_hub_pipeline`, with the link's steps: the source picked by `dqd_context`;
     `StagedKeyGuardTransformer`, which also refuses a NULL or empty hub key; then
     `DVLinkTargetTransformer` and `DVLinkWriterTransformer`. The load context's
-    `scd_context.scd_type` must be `dv_link`, with `link_hub_key_columns`. Keyword arguments go
+    `target_context.kind` must be `dv_link`, with `link_hub_key_columns`. Keyword arguments go
     to LoadOrchestrator unchanged.
     """
     from spark_quick_start.orchestration.orchestrator import LoadOrchestrator
@@ -192,7 +192,7 @@ def dv_satellite_pipeline(
     (`DVSatelliteIncrementalTargetTransformer`); `DVSatelliteChangeDetectorTransformer`;
     `DVSatelliteWriterTransformer`. No `CandidateGuardTransformer`: it is SCD-only, and with
     one staged row and one latest row per key the detector cannot emit a key twice. The load
-    context's `scd_context.scd_type` must be `dv_satellite`. Keyword arguments go to
+    context's `target_context.kind` must be `dv_satellite`. Keyword arguments go to
     LoadOrchestrator unchanged.
     """
     from spark_quick_start.orchestration.orchestrator import LoadOrchestrator
@@ -207,7 +207,7 @@ def dv_satellite_pipeline(
     )
 
     def full(ctx: LoadContext) -> bool:
-        return ctx.scd_ctx.load_type == "Full"
+        return ctx.target_ctx.load_type == "Full"
 
     return (
         LoadOrchestrator(

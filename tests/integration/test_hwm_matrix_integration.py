@@ -28,8 +28,9 @@ unwrapped by LoadOrchestrator's HWM scan, so a source's HWM (DQF's, at the time;
 matrix moved to DQD when DQF was removed, F146) silently fell back to
 the target table's scdEffectiveFrom whenever .set_source() was used.
 
-_run_pipeline() is replaced on purpose: the unit under test is run()'s `_unwrap` plus
-HWM scan over preset `hwm_*` attributes, not what transformers do. Real transformer
+_run_pipeline() is replaced on purpose: the unit under test is run()'s resolution of the
+wrappers plus the HWM scan over preset `hwm_*` attributes, not what transformers do. Each
+wrapper's `_active`, what its call would have recorded (F247), is preset with them. Real transformer
 instances are used, with their hwm_* attributes pre-set the way a real run would leave
 them.
 """
@@ -135,18 +136,20 @@ def _build_transformers(*, is_dqd: bool, dqd_has_hwm: bool, append_only: bool, c
 
     if conditional:
         # Mirrors .set_source(is_dqd, DQDTransformer(), StagingTransformer()):
-        # both branches registered, .selected_source set the way a real
-        # _produce() call would leave it after picking one.
+        # both branches registered, the choice recorded the way a real
+        # produce() call would leave it after picking one (active_step(), F247).
         source = ConditionalSourceTransformer(
             predicate=is_dqd, source_if_true=dqd, source_if_false=staging,
         )
-        source.selected_source = dqd if is_dqd else staging
+        source._active = dqd if is_dqd else staging
 
         # Mirrors .add_if(append_only, NativeSCDAppendOnlyTransformer())
         #        .add_if(not append_only, NativeSCDMergeTransformer())
         # — both registered; only the one whose predicate is True actually ran.
         append_step = ConditionalTransformer(predicate=append_only, transformer=append)
         merge_step = ConditionalTransformer(predicate=not append_only, transformer=merge)
+        append_step._active = append if append_only else None
+        merge_step._active = None if append_only else merge
         return [source, append_step, merge_step]
 
     # "direct": the caller already picked a branch in Python — only the
@@ -170,7 +173,7 @@ def _ctx_json() -> str:
             "staging_table_path": "/tmp/stage",
         },
         "staging_context": {"stages": [{"nb_name": "NB_Stage_Person"}]},
-        "scd_context": {"business_key_column": "id"},
+        "target_context": {'kind': 'scd2', 'business_key_column': 'id', 'properties': {}},
         "runtime_context": {
             "correlation_id": "corr-xyz",
             "pipeline_name": "PL_Person",
@@ -206,9 +209,9 @@ def _run_with(transformers):
         mock_ctx.global_ctx.staging_table_path = "/tmp/stage"
         mock_ctx.global_ctx.source_system = "SRC"
         mock_ctx.global_ctx.staging_table_schema = {}
-        mock_ctx.scd_ctx.scd_type = "scd2"
-        mock_ctx.scd_ctx.business_key_column = "id"
-        mock_ctx.scd_ctx.load_type = "Incremental"
+        mock_ctx.target_ctx.kind = "scd2"
+        mock_ctx.target_ctx.business_key_column = "id"
+        mock_ctx.target_ctx.load_type = "Incremental"
         mock_ctx.staging_ctx.stages = [{"nb_name": "NB_Stage_Person"}]
         mock_ctx.hwm_ctx = None
         MockCtxMgr.return_value = mock_ctx

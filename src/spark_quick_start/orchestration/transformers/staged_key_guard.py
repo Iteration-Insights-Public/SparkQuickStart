@@ -32,7 +32,7 @@ __all__ = ["StagedKeyGuardTransformer"]
 class StagedKeyGuardTransformer(ProcessTransformer):
     """Refuse staged rows whose key is duplicated, NULL or empty, before change detection.
 
-    The key is `scd_context.business_key_column`, with the source system column beside it when
+    The key is `target_context.business_key_column`, with the source system column beside it when
     `source_system_from_source` is true (the rows must then carry it), except under a Data Vault
     style, which integrates by business key alone. Under `dv_link` the hub key columns
     (`link_hub_key_columns`) are checked for NULL and empty too, never for duplicates: a hub key
@@ -63,7 +63,7 @@ class StagedKeyGuardTransformer(ProcessTransformer):
         from spark_quick_start.logger import OrchestratorLogger
         logger = self._logger or OrchestratorLogger()
 
-        s = ctx.scd_ctx
+        s = ctx.target_ctx
         staged = state.df
         key = [s.business_key_column]
         # Data Vault integrates by business key alone: one key from two sources is one key, which
@@ -71,7 +71,7 @@ class StagedKeyGuardTransformer(ProcessTransformer):
         if s.source_system_from_source and not s.is_data_vault:
             key.append(s.source_system_column)
         # Columns that must be present but may repeat: a link's hub keys (F167).
-        required = list(s.link_hub_key_columns) if s.scd_type == "dv_link" else []
+        required = list(s.link_hub_key_columns) if s.kind == "dv_link" else []
         missing = [c for c in [*key, *required] if c not in staged.columns]
         if missing:
             raise ValueError(

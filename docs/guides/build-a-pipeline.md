@@ -120,6 +120,10 @@ The pipeline is checked when it runs, not when you build it, and a failure comes
 **`first transformer must be a SourceTransformer`.** A process step was added before the source,
 or no source was added. Add `StagingTransformer`, `DQDTransformer` or `set_source` first.
 
+**`ConditionalTransformer is a process step and holds ...`.** `.add_if()` was given something that
+is not a process step, such as a plain function or a source. Wrap a function in a
+`ProcessTransformer` subclass, and choose between sources with `set_source`.
+
 **`SourceTransformer found at position`.** A second source was added. A pipeline has exactly one.
 
 **`predicate must be bool or Callable[[LoadContext], bool]`.** This one raises at once, from

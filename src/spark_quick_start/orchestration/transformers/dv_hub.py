@@ -57,10 +57,10 @@ class DVHubTargetTransformer(ProcessTransformer):
     and the semi-join run inside the writer's anti-join.
     """
 
-    data_vault_style = _STYLE
+    target_kinds = frozenset({_STYLE})
 
     def _run(self, state: PipelineState, ctx: LoadContext) -> PipelineState:
-        ctx.scd_ctx.require_data_vault_style(type(self).__name__, _STYLE)
+        ctx.target_ctx.require_kind(type(self).__name__, frozenset({_STYLE}))
         frame = keys_in_target(self._adapter, self._spark, ctx, state.df)
         return state.with_target(frame)
 
@@ -95,7 +95,7 @@ class DVHubWriterTransformer(ProcessTransformer):
     unsealed existing table), the anti-join and write, and one read of the commit's metrics.
     """
 
-    data_vault_style = _STYLE
+    target_kinds = frozenset({_STYLE})
 
     def __init__(self) -> None:
         self.inserted: int | None = None  # None until _run sets it (F117)
@@ -105,10 +105,10 @@ class DVHubWriterTransformer(ProcessTransformer):
         self.hwm_column: str | None = None
 
     def _run(self, state: PipelineState, ctx: LoadContext) -> PipelineState:
-        ctx.scd_ctx.require_data_vault_style(type(self).__name__, _STYLE)
+        s = ctx.target_ctx.data_vault_config(type(self).__name__, _STYLE)
         self.inserted, load_ts = insert_new_keys(self._adapter, self._spark, self._logger, ctx, state)
         self.updated = 0
-        self.hwm_column = ctx.scd_ctx.load_ts_column
+        self.hwm_column = s.load_ts_column
         self.hwm_before = None
         self.hwm_after = load_ts.strftime("%Y-%m-%d %H:%M:%S.%f")
         return state
@@ -125,7 +125,7 @@ def keys_in_target(adapter: PlatformAdapter | None, spark: SparkSession | None, 
     target = _target(ctx)
     if not adapter.delta_table_exists(spark, target):
         return None
-    key = ctx.scd_ctx.business_key_column
+    key = ctx.target_ctx.business_key_column
     batch_keys = staged.select(key).distinct()
     return adapter.read_delta(spark, target).select(key).join(batch_keys, key, "left_semi")
 
@@ -141,9 +141,10 @@ def insert_new_keys(adapter: PlatformAdapter | None, spark: SparkSession | None,
     from spark_quick_start.logger import OrchestratorLogger
     logger = logger or OrchestratorLogger()
     assert adapter is not None and spark is not None
-    s = ctx.scd_ctx
+    # The style's own view (F249): a Data Vault step cannot read an SCD field.
+    k, s = ctx.target_ctx.core, ctx.target_ctx.data_vault_config("insert_new_keys")
     target = _target(ctx)
-    key = s.business_key_column
+    key = k.business_key_column
 
     settings = hash_settings(s, spark)
     needs_seal = check_hash_seal(adapter, spark, target, settings)
@@ -160,7 +161,7 @@ def insert_new_keys(adapter: PlatformAdapter | None, spark: SparkSession | None,
         inserted = capture_merge_statistics(spark, target, pre_version, adapter, logger)[0]
     if needs_seal:
         write_hash_seal(adapter, spark, target, settings)
-    logger.info(f"{s.scd_type}: {inserted} new key(s) in {target}.")
+    logger.info(f"{k.kind}: {inserted} new key(s) in {target}.")
     return inserted, load_ts
 
 
@@ -180,13 +181,14 @@ def stamp_data_vault_columns(rows: DataFrame, ctx: LoadContext, load_ts: datetim
     `LoadEndTS` this call's clock, both timezone-aware UTC literals (spark-delta-cost 6); then the correlation id and,
     when named, the pipeline run id. No Spark action.
     """
-    s = ctx.scd_ctx
-    if not s.source_system_from_source:
-        rows = rows.withColumn(s.source_system_column, F.lit(ctx.global_ctx.source_system))
+    # The style's own view (F249): a Data Vault step cannot read an SCD field.
+    k, s = ctx.target_ctx.core, ctx.target_ctx.data_vault_config("stamp_data_vault_columns")
+    if not k.source_system_from_source:
+        rows = rows.withColumn(k.source_system_column, F.lit(ctx.global_ctx.source_system))
     rows = (rows
             .withColumn(s.load_ts_column, F.lit(load_ts))
             .withColumn(s.load_end_ts_column, F.lit(datetime.now(UTC)))
-            .withColumn(s.correlation_id_column, F.lit(ctx.runtime_ctx.correlation_id)))
+            .withColumn(k.correlation_id_column, F.lit(ctx.runtime_ctx.correlation_id)))
     if s.pipeline_run_id_column:
         rows = rows.withColumn(s.pipeline_run_id_column, F.lit(ctx.runtime_ctx.pipeline_run_id))
     return rows

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from spark_quick_start.orchestration.transformers._constants import SCD_KINDS
 from spark_quick_start.orchestration.transformers._validation import assert_no_dups
 from spark_quick_start.orchestration.transformers.base import ProcessTransformer
 
@@ -52,15 +53,15 @@ class SCDCandidateVersionGuardTransformer(ProcessTransformer):
     no more expensive than before F29.
     """
 
-    # F156: refused under a Data Vault style, at composition (LoadOrchestrator) and in _run.
-    scd_style_only = True
+    # F156: the SCD kinds only, refused otherwise at composition (LoadOrchestrator) and in _run.
+    target_kinds = SCD_KINDS
 
     def __init__(self, *, sample_n: int = 5) -> None:
         self._sample_n = sample_n
 
     def _run(self, state: PipelineState, ctx: LoadContext) -> PipelineState:
-        ctx.scd_ctx.require_scd_style(type(self).__name__)
-        s = ctx.scd_ctx
+        # The style's own view (F249): an SCD step cannot read a Data Vault field.
+        k, s = ctx.target_ctx.core, ctx.target_ctx.scd_config(type(self).__name__)
         # version_column is not a source column — unlike the business key and the source
         # system it is not validated by SourceTransformer._validate_source_columns, and it
         # exists only because SCDChangeDetectorTransformer produced it. Composed before the
@@ -78,7 +79,7 @@ class SCDCandidateVersionGuardTransformer(ProcessTransformer):
         assert_no_dups(
             state.df,
             ctx.global_ctx.entity_name,
-            key_columns=[s.business_key_column, s.source_system_column, s.version_column],
+            key_columns=[k.business_key_column, k.source_system_column, s.version_column],
             sample_n=self._sample_n,
             serverless=ctx.runtime_ctx.serverless,
         )

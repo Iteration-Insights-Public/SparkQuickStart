@@ -62,9 +62,9 @@ def _run(*steps):
         ctx.runtime_ctx.capture_row_counts = False
         ctx.runtime_ctx.capture_partitions = False
         ctx.global_ctx.target_table_path = "/tmp/target"
-        ctx.scd_ctx.business_key_column = "id"
-        ctx.scd_ctx.deleted_flag_column = "scdDeletedFlag"
-        ctx.scd_ctx.source_system_from_source = False
+        ctx.target_ctx.business_key_column = "id"
+        ctx.target_ctx.deleted_flag_column = "scdDeletedFlag"
+        ctx.target_ctx.source_system_from_source = False
         ctx.hwm_ctx = None
         ctx_mgr.return_value = ctx
         logger = MagicMock()

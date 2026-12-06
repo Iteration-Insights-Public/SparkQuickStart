@@ -31,7 +31,7 @@ steps are the same on every platform; only the query a consumer runs on the sate
 
    For a key of several columns, join them with `concat_ws` and the literal `||` inside `upper`.
 
-2. **Write the hub's load context.** `scd_type` is `dv_hub` and `business_key_column` is the
+2. **Write the hub's load context.** `kind` is `dv_hub` and `business_key_column` is the
    hash key. Select the hash key and the business key as staged, so a reader can check one
    against the other.
 
@@ -44,7 +44,7 @@ steps are the same on every platform; only the query a consumer runs on the sate
        "target_table_path": "/lake/vault/customer_h",
        "staging_table_path": "/lake/staging/customer"
      },
-     "scd_context": {"scd_type": "dv_hub", "business_key_column": "HashKey"},
+     "target_context": {"kind": "dv_hub", "business_key_column": "HashKey", "properties": {}},
      "dqd_context": {
        "source_kind": "delta",
        "source_identifier": "/lake/bronze/customers",
@@ -62,7 +62,7 @@ steps are the same on every platform; only the query a consumer runs on the sate
    }
    ```
 
-3. **Write the satellite's load context.** `scd_type` is `dv_satellite`; the same key
+3. **Write the satellite's load context.** `kind` is `dv_satellite`; the same key
    transformation; the descriptive columns selected; and an `id` of its own, unique among the
    contexts that share its `staging_table_path`, as the hub's does. If the source flags deleted rows, name the
    flag in `source_deleted_flag_column`, select it, and when it says deleted in its own word, as `Op` does with `D`, give that word as `source_deleted_flag_value`; the satellite still writes its own `deleted_flag_value`, `Y` by default. `exclude_from_hash` leaves a column out of
@@ -79,12 +79,14 @@ steps are the same on every platform; only the query a consumer runs on the sate
        "target_table_path": "/lake/vault/customer_crm_s",
        "staging_table_path": "/lake/staging/customer"
      },
-     "scd_context": {
-       "scd_type": "dv_satellite",
+     "target_context": {
+       "kind": "dv_satellite",
        "business_key_column": "HashKey",
        "load_type": "Incremental",
-       "source_deleted_flag_column": "Op",
-       "source_deleted_flag_value": "D"
+       "properties": {
+         "source_deleted_flag_column": "Op",
+         "source_deleted_flag_value": "D"
+       }
      },
      "dqd_context": {
        "source_kind": "delta",
@@ -229,7 +231,7 @@ type. Cast it in the DQD to the satellite's type.
 **`Full load aborted, the source has 0 rows and the satellite has live keys`.** A `Full` load
 read nothing, and would have recorded every key deleted. Fix the source and rerun.
 
-**`scd_context.scd_type is 'scd2'; this step is for 'dv_satellite' loads only`.** The load
+**`target_context.kind is 'scd2'; this step is for 'dv_satellite' loads only`.** The load
 context was written for SCD, or given to the wrong factory.
 
 ## See also
@@ -237,7 +239,7 @@ context was written for SCD, or given to the wrong factory.
 - [Orchestrator reference](../reference/orchestrator.md#dv_satellite_pipeline): what each factory
   composes.
 - [Transformers reference](../reference/transformers.md): the hub and satellite steps.
-- [Load-context reference](../reference/load-context.md): the Data Vault keys of `scd_context`.
+- [Load-context reference](../reference/load-context.md): the Data Vault keys of `target_context`.
 - [The Data Vault design](../architecture/decisions/2026-10-01-data-vault-design.md): why insert
   only, the semantics of each classification, and the checks still owed on a live platform.
 - [Load a Data Vault link](load-a-data-vault-link.md): the next guide, connecting two hubs.

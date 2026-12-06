@@ -15,12 +15,13 @@ from pyspark.sql.types import (
 )
 
 from conftest import is_serverless_session
+from spark_quick_start.orchestration.context_migration import migrate_scd_context
 from spark_quick_start.orchestration.models import (
     GlobalContext,
     LoggingContext,
     RuntimeContext,
-    SCDContext,
     StagingContext,
+    TargetContext,
 )
 from spark_quick_start.orchestration.transformers.base import LoadContext
 from spark_quick_start.orchestration.transformers.change_detector import (
@@ -38,12 +39,12 @@ def _ctx(scd_type="scd2", load_type="Incremental", source_system_from_source=Fal
             "target_table_path": "/tmp/t", "staging_table_path": "/tmp/s",
         }),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({
+        target_ctx=TargetContext(migrate_scd_context({
             "business_key_column": "id",
             "scd_type": scd_type,
             "load_type": load_type,
             "source_system_from_source": source_system_from_source,
-        }),
+        })),
         runtime_ctx=RuntimeContext({
             "correlation_id": "corr-1", "pipeline_name": "p", "application_name": "a",
             "serverless": is_serverless_session(),
@@ -225,7 +226,7 @@ def test_exclude_from_hash_column_change_suppressed(spark):
 # ── Test 8b: exclude_from_hash via scd_context ────────────────────────────────
 
 def test_exclude_from_hash_via_scd_context(spark):
-    """scd_context.exclude_from_hash must suppress changes just like the constructor kwarg."""
+    """target_context.properties.exclude_from_hash must suppress changes just like the constructor kwarg."""
     ctx = LoadContext(
         global_ctx=GlobalContext({
             "id": "ent_1",
@@ -233,12 +234,10 @@ def test_exclude_from_hash_via_scd_context(spark):
             "target_table_path": "/tmp/t", "staging_table_path": "/tmp/s",
         }),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({
-            "business_key_column": "id",
-            "scd_type": "scd2",
-            "load_type": "Incremental",
-            "exclude_from_hash": ["email"],
-        }),
+        target_ctx=TargetContext({'kind': 'scd2',
+                            'business_key_column': 'id',
+                            'load_type': 'Incremental',
+                            'properties': {'exclude_from_hash': ['email']}}),
         runtime_ctx=RuntimeContext({
             "correlation_id": "corr-1", "pipeline_name": "p", "application_name": "a",
             "serverless": is_serverless_session(),
@@ -388,7 +387,9 @@ def test_row_key_sha256_when_hash_row_key_true(spark):
             "target_table_path": "/tmp/t", "staging_table_path": "/tmp/s",
         }),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({"business_key_column": "id", "scd_type": "scd2", "scd_row_hashing": True}),
+        target_ctx=TargetContext({'kind': 'scd2',
+                            'business_key_column': 'id',
+                            'properties': {'scd_row_hashing': True}}),
         runtime_ctx=RuntimeContext({
             "correlation_id": "c", "pipeline_name": "p", "application_name": "a",
             "serverless": is_serverless_session(),
@@ -411,7 +412,9 @@ def _case_1_ctx():
             "target_table_path": "/tmp/t", "staging_table_path": "/tmp/s",
         }),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({"business_key_column": "scdRowKey", "row_key_column": "scdRowKey"}),
+        target_ctx=TargetContext({'kind': 'scd2',
+                            'business_key_column': 'scdRowKey',
+                            'properties': {'row_key_column': 'scdRowKey'}}),
         runtime_ctx=RuntimeContext({
             "correlation_id": "c", "pipeline_name": "p", "application_name": "a",
             "serverless": is_serverless_session(),
@@ -465,7 +468,7 @@ def test_deleted_candidates_do_not_contain_audit_columns(spark):
 def test_custom_row_key_column_name(spark):
     """Custom row_key_column from policy appears in candidates output."""
     from spark_quick_start.orchestration.column_policy import ColumnNamingPolicy
-    from spark_quick_start.orchestration.models import SCDContext
+    from spark_quick_start.orchestration.models import TargetContext
 
     policy = ColumnNamingPolicy(
         row_key_column="natKey",
@@ -478,7 +481,7 @@ def test_custom_row_key_column_name(spark):
         source_system_column="scdSourceSystem",
         correlation_id_column="scdCorrelationId",
     )
-    scd_ctx = SCDContext({"business_key_column": "id"}, policy=policy)
+    target_ctx = TargetContext({'kind': 'scd2', 'business_key_column': 'id', 'properties': {}}, policy=policy)
     ctx = LoadContext(
         global_ctx=GlobalContext({
             "id": "ent_1",
@@ -486,7 +489,7 @@ def test_custom_row_key_column_name(spark):
             "target_table_path": "/tmp/t", "staging_table_path": "/tmp/s",
         }),
         staging_ctx=StagingContext({}),
-        scd_ctx=scd_ctx,
+        target_ctx=target_ctx,
         runtime_ctx=RuntimeContext({
             "correlation_id": "corr-1", "pipeline_name": "p", "application_name": "a",
             "serverless": is_serverless_session(),
@@ -521,10 +524,9 @@ def test_missing_business_key_column_raises(spark):
 
 def test_missing_source_deleted_flag_column_raises(spark):
     """Clear error when source_deleted_flag_column is configured but absent."""
-    scd_ctx = SCDContext({
-        "business_key_column": "id",
-        "source_deleted_flag_column": "is_deleted",
-    })
+    target_ctx = TargetContext({'kind': 'scd2',
+                          'business_key_column': 'id',
+                          'properties': {'source_deleted_flag_column': 'is_deleted'}})
     ctx = LoadContext(
         global_ctx=GlobalContext({
             "id": "ent_1",
@@ -532,7 +534,7 @@ def test_missing_source_deleted_flag_column_raises(spark):
             "target_table_path": "/tmp/t", "staging_table_path": "/tmp/s",
         }),
         staging_ctx=StagingContext({}),
-        scd_ctx=scd_ctx,
+        target_ctx=target_ctx,
         runtime_ctx=RuntimeContext({
             "correlation_id": "corr-1", "pipeline_name": "p", "application_name": "a",
             "serverless": is_serverless_session(),
@@ -548,10 +550,9 @@ def test_missing_source_deleted_flag_column_raises(spark):
 
 def test_missing_both_required_columns_listed_in_one_error(spark):
     """Both missing columns appear in the single raised ValueError."""
-    scd_ctx = SCDContext({
-        "business_key_column": "id",
-        "source_deleted_flag_column": "is_deleted",
-    })
+    target_ctx = TargetContext({'kind': 'scd2',
+                          'business_key_column': 'id',
+                          'properties': {'source_deleted_flag_column': 'is_deleted'}})
     ctx = LoadContext(
         global_ctx=GlobalContext({
             "id": "ent_1",
@@ -559,7 +560,7 @@ def test_missing_both_required_columns_listed_in_one_error(spark):
             "target_table_path": "/tmp/t", "staging_table_path": "/tmp/s",
         }),
         staging_ctx=StagingContext({}),
-        scd_ctx=scd_ctx,
+        target_ctx=target_ctx,
         runtime_ctx=RuntimeContext({
             "correlation_id": "corr-1", "pipeline_name": "p", "application_name": "a",
             "serverless": is_serverless_session(),
@@ -589,17 +590,18 @@ def test_source_deleted_flag_column_none_does_not_raise_when_column_absent(spark
     assert result is not None
 
 
-# ── Helper for scd_ctx-parameterised tests ────────────────────────────────────
+# ── Helper for target_ctx-parameterised tests ────────────────────────────────────
 
-def _make_ctx(scd_ctx: SCDContext) -> LoadContext:
+def _make_ctx(target_ctx: TargetContext, **global_keys) -> LoadContext:
     return LoadContext(
         global_ctx=GlobalContext({
             "id": "ent_1",
             "entity_name": "Customer", "source_system": "SYS",
             "target_table_path": "/tmp/t", "staging_table_path": "/tmp/s",
+            **global_keys,
         }),
         staging_ctx=StagingContext({}),
-        scd_ctx=scd_ctx,
+        target_ctx=target_ctx,
         runtime_ctx=RuntimeContext({
             "correlation_id": "corr-1", "pipeline_name": "p", "application_name": "a",
             "serverless": is_serverless_session(),
@@ -612,13 +614,11 @@ def _make_ctx(scd_ctx: SCDContext) -> LoadContext:
 
 def test_source_deleted_row_classified_as_deleted_incremental(spark):
     """Source row with deleted_flag_value is classified as 'deleted' on Incremental load."""
-    scd_ctx = SCDContext({
-        "business_key_column": "id",
-        "source_deleted_flag_column": "is_deleted",
-        "load_type": "Incremental",
-        "scd_type": "scd2",
-    })
-    ctx = _make_ctx(scd_ctx=scd_ctx)
+    target_ctx = TargetContext({'kind': 'scd2',
+                          'business_key_column': 'id',
+                          'load_type': 'Incremental',
+                          'properties': {'source_deleted_flag_column': 'is_deleted'}})
+    ctx = _make_ctx(target_ctx=target_ctx)
 
     tgt_df = spark.createDataFrame([{
         "id": "A", "val": 1,
@@ -643,12 +643,11 @@ def test_source_deleted_row_classified_as_deleted_incremental(spark):
 
 def test_source_deleted_row_with_no_target_is_skipped(spark):
     """Source row marked deleted that has no matching target row is silently skipped."""
-    scd_ctx = SCDContext({
-        "business_key_column": "id",
-        "source_deleted_flag_column": "is_deleted",
-        "load_type": "Incremental",
-    })
-    ctx = _make_ctx(scd_ctx=scd_ctx)
+    target_ctx = TargetContext({'kind': 'scd2',
+                          'business_key_column': 'id',
+                          'load_type': 'Incremental',
+                          'properties': {'source_deleted_flag_column': 'is_deleted'}})
+    ctx = _make_ctx(target_ctx=target_ctx)
 
     tgt_df = spark.createDataFrame([{
         "id": "B", "val": 2,
@@ -669,11 +668,10 @@ def test_source_deleted_row_with_no_target_is_skipped(spark):
 
 def test_source_deleted_row_excluded_from_new_on_first_load(spark):
     """Source rows with deleted flag are not classified as 'new' on first load."""
-    scd_ctx = SCDContext({
-        "business_key_column": "id",
-        "source_deleted_flag_column": "is_deleted",
-    })
-    ctx = _make_ctx(scd_ctx=scd_ctx)
+    target_ctx = TargetContext({'kind': 'scd2',
+                          'business_key_column': 'id',
+                          'properties': {'source_deleted_flag_column': 'is_deleted'}})
+    ctx = _make_ctx(target_ctx=target_ctx)
 
     src_df = spark.createDataFrame([
         {"id": "A", "val": 1, "is_deleted": "N"},
@@ -695,12 +693,11 @@ def test_source_deleted_row_excluded_from_new_on_first_load(spark):
 
 def test_source_deleted_flag_excluded_from_hash(spark):
     """is_deleted column value does not affect scdHash — only business columns are hashed."""
-    scd_ctx = SCDContext({
-        "business_key_column": "id",
-        "source_deleted_flag_column": "is_deleted",
-        "load_type": "Incremental",
-    })
-    ctx = _make_ctx(scd_ctx=scd_ctx)
+    target_ctx = TargetContext({'kind': 'scd2',
+                          'business_key_column': 'id',
+                          'load_type': 'Incremental',
+                          'properties': {'source_deleted_flag_column': 'is_deleted'}})
+    ctx = _make_ctx(target_ctx=target_ctx)
 
     # Target row for "A" so both source variants go through the changed path
     tgt_df = spark.createDataFrame([{
@@ -727,13 +724,11 @@ def test_source_deleted_flag_excluded_from_hash(spark):
 
 def test_non_deleted_source_rows_still_classified_normally(spark):
     """Rows with is_deleted='N' are classified as changed as before."""
-    scd_ctx = SCDContext({
-        "business_key_column": "id",
-        "source_deleted_flag_column": "is_deleted",
-        "load_type": "Incremental",
-        "scd_type": "scd2",
-    })
-    ctx = _make_ctx(scd_ctx=scd_ctx)
+    target_ctx = TargetContext({'kind': 'scd2',
+                          'business_key_column': 'id',
+                          'load_type': 'Incremental',
+                          'properties': {'source_deleted_flag_column': 'is_deleted'}})
+    ctx = _make_ctx(target_ctx=target_ctx)
 
     tgt_df = spark.createDataFrame([{
         "id": "A", "val": 1,
@@ -756,13 +751,11 @@ def test_non_deleted_source_rows_still_classified_normally(spark):
 
 def test_source_deleted_row_classified_as_deleted_full_load(spark):
     """Source-deleted row on Full load is classified as 'deleted' (separate from key-absence deletes)."""
-    scd_ctx = SCDContext({
-        "business_key_column": "id",
-        "source_deleted_flag_column": "is_deleted",
-        "load_type": "Full",
-        "scd_type": "scd2",
-    })
-    ctx = _make_ctx(scd_ctx=scd_ctx)
+    target_ctx = TargetContext({'kind': 'scd2',
+                          'business_key_column': 'id',
+                          'load_type': 'Full',
+                          'properties': {'source_deleted_flag_column': 'is_deleted'}})
+    ctx = _make_ctx(target_ctx=target_ctx)
 
     tgt_df = spark.createDataFrame([
         {"id": "A", "val": 1, "scdHash": 111111, "scdVersion": 2, "scdRowKey": "rk_A",
@@ -792,13 +785,12 @@ def test_source_deleted_row_classified_as_deleted_full_load(spark):
 
 def test_source_deleted_flag_column_not_in_output_schema(spark):
     """The control column (is_deleted) must not appear in the candidates output schema."""
-    from spark_quick_start.orchestration.models import SCDContext
-    scd_ctx = SCDContext({
-        "business_key_column": "id",
-        "source_deleted_flag_column": "is_deleted",
-        "load_type": "Incremental",
-    })
-    ctx = _make_ctx(scd_ctx=scd_ctx)
+    from spark_quick_start.orchestration.models import TargetContext
+    target_ctx = TargetContext({'kind': 'scd2',
+                          'business_key_column': 'id',
+                          'load_type': 'Incremental',
+                          'properties': {'source_deleted_flag_column': 'is_deleted'}})
+    ctx = _make_ctx(target_ctx=target_ctx)
     src_df = spark.createDataFrame([{"id": "A", "val": 1, "is_deleted": "N"}])
     state = PipelineState(df=src_df, frames={})
     t = SCDChangeDetectorTransformer()
@@ -811,14 +803,12 @@ def test_source_deleted_flag_column_not_in_output_schema(spark):
 
 def test_source_deleted_row_scd1_produces_deleted_candidate(spark):
     """SCD1 + source_deleted_flag_column: deleted row emits one candidate with scdVersion from tgt."""
-    from spark_quick_start.orchestration.models import SCDContext
-    scd_ctx = SCDContext({
-        "business_key_column": "id",
-        "source_deleted_flag_column": "is_deleted",
-        "load_type": "Incremental",
-        "scd_type": "scd1",
-    })
-    ctx = _make_ctx(scd_ctx=scd_ctx)
+    from spark_quick_start.orchestration.models import TargetContext
+    target_ctx = TargetContext({'kind': 'scd1',
+                          'business_key_column': 'id',
+                          'load_type': 'Incremental',
+                          'properties': {'source_deleted_flag_column': 'is_deleted'}})
+    ctx = _make_ctx(target_ctx=target_ctx)
 
     tgt_df = spark.createDataFrame([{
         "id": "A", "val": 1,
@@ -844,13 +834,11 @@ def test_source_deleted_row_scd1_produces_deleted_candidate(spark):
 
 def test_multiple_source_deleted_rows_all_classified_as_deleted(spark):
     """All rows flagged as deleted in a single batch are emitted as 'deleted' candidates."""
-    scd_ctx = SCDContext({
-        "business_key_column": "id",
-        "source_deleted_flag_column": "is_deleted",
-        "load_type": "Incremental",
-        "scd_type": "scd2",
-    })
-    ctx = _make_ctx(scd_ctx=scd_ctx)
+    target_ctx = TargetContext({'kind': 'scd2',
+                          'business_key_column': 'id',
+                          'load_type': 'Incremental',
+                          'properties': {'source_deleted_flag_column': 'is_deleted'}})
+    ctx = _make_ctx(target_ctx=target_ctx)
 
     tgt_df = spark.createDataFrame([
         {"id": "A", "val": 1, "scdHash": 111, "scdVersion": 1, "scdRowKey": "rk_A",
@@ -886,13 +874,11 @@ def test_multiple_source_deleted_rows_all_classified_as_deleted(spark):
 
 def test_mixed_batch_new_changed_deleted_classified_correctly(spark):
     """A single source batch can contain new, changed, and source-deleted rows simultaneously."""
-    scd_ctx = SCDContext({
-        "business_key_column": "id",
-        "source_deleted_flag_column": "is_deleted",
-        "load_type": "Incremental",
-        "scd_type": "scd2",
-    })
-    ctx = _make_ctx(scd_ctx=scd_ctx)
+    target_ctx = TargetContext({'kind': 'scd2',
+                          'business_key_column': 'id',
+                          'load_type': 'Incremental',
+                          'properties': {'source_deleted_flag_column': 'is_deleted'}})
+    ctx = _make_ctx(target_ctx=target_ctx)
 
     # Target: A exists (will be changed), B exists (will be deleted). C does not exist (will be new).
     tgt_df = spark.createDataFrame([
@@ -924,16 +910,14 @@ def test_mixed_batch_new_changed_deleted_classified_correctly(spark):
 # ── Test 25c: Custom deleted_flag_value (not 'Y') ─────────────────────────────
 
 def test_custom_deleted_flag_value_respected(spark):
-    """source_deleted_flag_value in SCDContext is what the source column is compared with, not a
+    """source_deleted_flag_value in TargetContext is what the source column is compared with, not a
     hardcoded 'Y' (F106: deleted_flag_value is the value the library writes)."""
-    scd_ctx = SCDContext({
-        "business_key_column": "id",
-        "source_deleted_flag_column": "status",
-        "source_deleted_flag_value": "DELETED",
-        "load_type": "Incremental",
-        "scd_type": "scd2",
-    })
-    ctx = _make_ctx(scd_ctx=scd_ctx)
+    target_ctx = TargetContext({'kind': 'scd2',
+                          'business_key_column': 'id',
+                          'load_type': 'Incremental',
+                          'properties': {'source_deleted_flag_column': 'status',
+                                         'source_deleted_flag_value': 'DELETED'}})
+    ctx = _make_ctx(target_ctx=target_ctx)
 
     tgt_df = spark.createDataFrame([{
         "id": "A", "val": 1, "scdHash": 999, "scdVersion": 1, "scdRowKey": "rk_A",
@@ -962,12 +946,11 @@ def test_resurrected_record_detected_as_changed(spark):
     version — the hash comparison alone cannot detect the resurrection because
     scdDeletedFlag is excluded from the hash to avoid spurious version bumps.
     """
-    scd_ctx = SCDContext({
-        "business_key_column": "id",
-        "load_type": "Incremental",
-        "scd_type": "scd2",
-    })
-    ctx = _make_ctx(scd_ctx=scd_ctx)
+    target_ctx = TargetContext({'kind': 'scd2',
+                          'business_key_column': 'id',
+                          'load_type': 'Incremental',
+                          'properties': {}})
+    ctx = _make_ctx(target_ctx=target_ctx)
 
     # Target: 'A' is the current version but was previously soft-deleted
     tgt_df = spark.createDataFrame([{
@@ -1013,8 +996,11 @@ def test_resurrected_record_detected_as_changed(spark):
 
 def test_full_load_empty_source_raises(spark):
     """Full load with an empty source DataFrame must raise ValueError to prevent mass deletion."""
-    scd_ctx = SCDContext({"business_key_column": "id", "load_type": "Full"})
-    ctx = _make_ctx(scd_ctx=scd_ctx)
+    target_ctx = TargetContext({'kind': 'scd2',
+                          'business_key_column': 'id',
+                          'load_type': 'Full',
+                          'properties': {}})
+    ctx = _make_ctx(target_ctx=target_ctx)
 
     tgt_df = spark.createDataFrame([{
         "id": "A", "val": 1,
@@ -1080,12 +1066,11 @@ def test_a_target_with_two_current_rows_fans_out_to_distinct_versions(spark):
     scd2 only. Under scd1 the detector emits `F.lit(1)` for new and changed alike, so there is
     no fan-out and the guard degenerates to grouping on the key pair.
     """
-    scd_ctx = SCDContext({
-        "business_key_column": "id",
-        "load_type": "Incremental",
-        "scd_type": "scd2",
-    })
-    ctx = _make_ctx(scd_ctx=scd_ctx)
+    target_ctx = TargetContext({'kind': 'scd2',
+                          'business_key_column': 'id',
+                          'load_type': 'Incremental',
+                          'properties': {}})
+    ctx = _make_ctx(target_ctx=target_ctx)
 
     # scdSourceSystem must match what the detector injects, or the join finds nothing and
     # both rows come back classified `new` — which is how a first draft of this test
@@ -1123,7 +1108,7 @@ _F127_SRC = StructType([
 
 
 def _f127_ctx(**scd):
-    return _make_ctx(scd_ctx=SCDContext({"business_key_column": "id", **scd}))
+    return _make_ctx(target_ctx=TargetContext(migrate_scd_context({"business_key_column": "id", **scd})))
 
 
 def _f127_run(spark, src, ctx, target=None):
@@ -1155,8 +1140,9 @@ def test_a_staged_flag_is_the_delete_signal_on_a_later_load(spark):
          "scdDeletedFlag": "N"},
     ])
     src = spark.createDataFrame([("A", 1, "Y"), ("B", 20, None)], _F127_SRC)
-    ctx = _make_ctx(scd_ctx=SCDContext({"business_key_column": "id"}))
-    ctx.global_ctx.source_system = "CRM"
+    ctx = _make_ctx(target_ctx=TargetContext({'kind': 'scd2',
+                                        'business_key_column': 'id',
+                                        'properties': {}}), source_system="CRM")
     assert _f127_rows(_f127_run(spark, src, ctx, target)) == [("A", "deleted", "Y"), ("B", "changed", "N")]
 
 
@@ -1194,12 +1180,11 @@ def test_a_staged_flag_is_found_whatever_its_case(spark):
 def test_a_staged_flag_does_not_change_the_hash(spark, detector):
     """A staged flag, of any value, leaves scdHash as it is without the column, for both
     detectors: tables written before F127 keep their hashes (F127 review)."""
-    ctx = _f127_ctx()
-    ctx.global_ctx.staging_table_schema = {"type": "struct", "fields": [
+    ctx = _make_ctx(TargetContext({'kind': 'scd2', 'business_key_column': 'id', 'properties': {}}), staging_table_schema={"type": "struct", "fields": [
         {"name": "id", "type": "string", "nullable": False, "metadata": {}},
         {"name": "val", "type": "long", "nullable": True, "metadata": {}},
         {"name": "scdDeletedFlag", "type": "string", "nullable": True, "metadata": {}},
-    ]}
+    ]})
     bare = spark.createDataFrame([("A", 1)], "id string, val long")
     hashes = []
     for frame in (bare, spark.createDataFrame([("A", 1, "N")], _F127_SRC),
@@ -1221,9 +1206,9 @@ _F142_TGT = (
 
 def _f142_run(spark, src, target_flag, load_type="Incremental", src_schema="id string, val long, is_deleted string"):
     flag = {"source_deleted_flag_column": "is_deleted"} if "is_deleted" in src_schema else {}
-    ctx = _make_ctx(SCDContext({
+    ctx = _make_ctx(TargetContext(migrate_scd_context({
         "business_key_column": "id", "load_type": load_type, "scd_type": "scd2", **flag,
-    }))
+    })))
     tgt = spark.createDataFrame([("A", 1, 1, 3, "rk_A", "SYS", target_flag)], _F142_TGT)
     t = SCDChangeDetectorTransformer()
     t._spark = spark
@@ -1259,10 +1244,10 @@ def test_a_full_load_absence_against_a_null_target_flag_is_still_deleted(spark):
 def test_the_target_is_compared_to_the_written_flag_not_the_source_signal(spark):
     """With source_deleted_flag_value="D" the target still holds "Y", what the writer stamps."""
     def run(target_flag):
-        ctx = _make_ctx(SCDContext({
-            "business_key_column": "id", "source_deleted_flag_column": "is_deleted",
-            "source_deleted_flag_value": "D", "scd_type": "scd2",
-        }))
+        ctx = _make_ctx(TargetContext({'kind': 'scd2',
+                                    'business_key_column': 'id',
+                                    'properties': {'source_deleted_flag_column': 'is_deleted',
+                                                   'source_deleted_flag_value': 'D'}}))
         tgt = spark.createDataFrame([("A", 1, 1, 3, "rk_A", "SYS", target_flag)], _F142_TGT)
         src = spark.createDataFrame([("A", 1, "D")], "id string, val long, is_deleted string")
         t = SCDChangeDetectorTransformer()
@@ -1298,10 +1283,10 @@ def test_no_debug_column_is_declared_when_none_is_asked_for(spark):
 # target's flag with; `source_deleted_flag_value` is what the delete signal is compared with.
 
 def _vocab_ctx(load_type="Incremental", **scd):
-    return _make_ctx(SCDContext({
+    return _make_ctx(TargetContext(migrate_scd_context({
         "business_key_column": "id", "scd_type": "scd2", "load_type": load_type,
         "deleted_flag_value": "D", "not_deleted_flag_value": "A", **scd,
-    }))
+    })))
 
 
 def _vocab_run(spark, src, tgt_flag, ctx, src_schema="id string, val long, is_deleted string", variant=None):
@@ -1385,7 +1370,7 @@ _HASH_PIPE = 9127371432000752885
 
 
 def _separator_ctx(**scd):
-    return _make_ctx(SCDContext({"business_key_column": "id", "scd_type": "scd2", **scd}))
+    return _make_ctx(TargetContext(migrate_scd_context({"business_key_column": "id", "scd_type": "scd2", **scd})))
 
 
 def _first_load_hash(spark, step, ctx):

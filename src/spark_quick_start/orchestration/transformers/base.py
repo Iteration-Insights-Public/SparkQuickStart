@@ -30,9 +30,9 @@ if TYPE_CHECKING:
         HWMContext,
         LoggingContext,
         RuntimeContext,
-        SCDContext,
         SourceContext,
         StagingContext,
+        TargetContext,
     )
 
 
@@ -104,11 +104,12 @@ class LoadContext:
     """Read-only config envelope shared across all pipeline transformers.
 
     frozen=True prevents reassignment of LoadContext fields themselves.
-    The nested context objects are mutable; transformers must not modify them.
+    The nested sections are read-only too (F256): an assignment to one raises, and so does a
+    change to a dict or list it holds.
     """
     global_ctx: GlobalContext
     staging_ctx: StagingContext
-    scd_ctx: SCDContext
+    target_ctx: TargetContext
     runtime_ctx: RuntimeContext
     logging_ctx: LoggingContext
     # Optional: a load without hwm_context has none (F138).
@@ -124,6 +125,7 @@ class LoadContext:
     source_ctx: SourceContext | None = None
 
 
+
 class _TransformerBase(ABC):
     """Shared service attributes, name resolution, and lifecycle hooks.
 
@@ -133,6 +135,12 @@ class _TransformerBase(ABC):
     Subclasses receive spark, adapter, and logger via class attributes,
     which are set by the pipeline runner before any method is called.
     """
+
+    # F259: the target kinds (`target_context.kind`) this step writes for; `None`, every kind.
+    # LoadOrchestrator refuses a load of another kind when the pipeline is assembled, before the
+    # source runs, by `TargetContext.require_kind`. Replaces `scd_style_only`, `data_vault_style`
+    # and `required_scd_type`, which it refuses on a step, naming this equivalent.
+    target_kinds: ClassVar[frozenset[str] | None] = None
 
     _spark: SparkSession | None = None
     _adapter: PlatformAdapter | None = None
@@ -268,13 +276,13 @@ class SourceTransformer(_TransformerBase):
     without losing base logging.
 
     Required columns (always):
-    - ``ctx.scd_ctx.business_key_column``
+    - ``ctx.target_ctx.business_key_column``
 
     The deleted flag column is optional (F127): when the source carries it, the detector
-    reads it as the delete signal; when it does not, the detector writes ``scd_ctx.not_deleted_flag_value`` ("N" by default).
+    reads it as the delete signal; when it does not, the detector writes ``target_ctx.not_deleted_flag_value`` ("N" by default).
 
-    Required when ``ctx.scd_ctx.source_system_from_source is True``:
-    - ``ctx.scd_ctx.source_system_column``
+    Required when ``ctx.target_ctx.source_system_from_source is True``:
+    - ``ctx.target_ctx.source_system_column``
     """
 
     #: The ``source_context.kind`` this source reads, or ``None`` for a source that reads none.
@@ -301,9 +309,9 @@ class SourceTransformer(_TransformerBase):
     def _validate_source_columns(self, state: PipelineState, ctx: LoadContext) -> None:
         """Raise ValueError if required SCD columns are absent from state.df."""
         columns = set(state.df.columns)
-        required = {ctx.scd_ctx.business_key_column}
-        if ctx.scd_ctx.source_system_from_source:
-            required.add(ctx.scd_ctx.source_system_column)
+        required = {ctx.target_ctx.business_key_column}
+        if ctx.target_ctx.source_system_from_source:
+            required.add(ctx.target_ctx.source_system_column)
 
         missing = required - columns
         if missing:

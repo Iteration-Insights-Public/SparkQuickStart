@@ -1,9 +1,9 @@
 """
 column_policy.py — ColumnNamingPolicy: grouped SCD meta column name configuration.
 
-Consumers instantiate a policy once and pass it to SCDContext to set all nine
+Consumers instantiate a policy once and pass it to TargetContext to set all nine
 meta column names in one step, rather than overriding each via JSON config.
-Per-column JSON overrides in SCDContext always take precedence over the policy.
+Per-column JSON overrides in TargetContext always take precedence over the policy.
 """
 from __future__ import annotations
 

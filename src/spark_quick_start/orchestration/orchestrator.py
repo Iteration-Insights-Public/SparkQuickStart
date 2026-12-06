@@ -55,7 +55,7 @@ from pyspark.sql import SparkSession
 
 from spark_quick_start.adapters.platform_adapter import PlatformAdapter
 from spark_quick_start.logger import OrchestratorLogger
-from spark_quick_start.orchestration.context_manager import LoadContextManager
+from spark_quick_start.orchestration.context_manager import LoadContextManager, load_context_of
 from spark_quick_start.orchestration.metrics import StageMetricsCollector
 from spark_quick_start.orchestration.models import ErrorDetails, ExecutionMetrics, ExecutionResult
 
@@ -76,15 +76,6 @@ _PLATFORM_MAP = {
 }
 
 
-def _sources_of(source: Any) -> list[Any]:
-    """The source steps a pipeline's first step may run: both sides of a ``.set_source()`` choice."""
-    from spark_quick_start.orchestration.transformers import ConditionalSourceTransformer
-
-    if isinstance(source, ConditionalSourceTransformer):
-        return [inner for side in source.sources for inner in _sources_of(side)]
-    return [source]
-
-
 def _reset_reports(transformers: list[Any]) -> None:
     """Set every step's reported counts and watermark back to ``None`` before a run (F234).
 
@@ -92,29 +83,53 @@ def _reset_reports(transformers: list[Any]) -> None:
     orchestrator reuses them: unreset, a writer this run skipped would still carry the last
     run's counts, and ``inserted is not None``, the proof that it ran (F117), would hold.
     ``hwm_column`` is left alone: it names a column, not a result, and a step may set it in
-    ``__init__``. Both steps of a wrapper, and both sides of a ``.set_source()`` choice, are
-    reset, since either may run.
+    ``__init__``. Every step a wrapper may run is reset, at any depth (F247), since any may run.
     """
-    from spark_quick_start.orchestration.transformers import ConditionalTransformer
     from spark_quick_start.orchestration.transformers.protocols import (
         HWMProvider,
         SCDMetricsProvider,
         SourceMetricsProvider,
     )
+    from spark_quick_start.orchestration.transformers.steps import possible_leaves
 
     reported = (
         (SCDMetricsProvider, ("inserted", "updated")),
         (HWMProvider, ("hwm_before", "hwm_after")),
         (SourceMetricsProvider, ("source_count", "target_count")),
     )
-    steps = [_sources_of(t) if i == 0 else [t] for i, t in enumerate(transformers)]
-    for step in (s for group in steps for s in group):
-        inner = step._transformer if isinstance(step, ConditionalTransformer) else step
+    for step in (leaf for t in transformers for leaf in possible_leaves(t)):
         for protocol, names in reported:
-            if isinstance(inner, protocol):
+            if isinstance(step, protocol):
                 for name in names:
-                    setattr(inner, name, None)
+                    setattr(step, name, None)
 
+
+
+_LEGACY_KIND_ATTRIBUTES = ("scd_style_only", "data_vault_style", "required_scd_type")
+
+
+def _refuse_legacy_kind_attributes(step: Any) -> None:
+    """Refuse a step still declaring the kinds it writes for the pre-0.7.0 way (F259).
+
+    Ignored, the attribute would let the step run under any kind; the message names the
+    ``target_kinds`` that says the same. Every step a wrapper may run is checked, run or not.
+
+    Raises:
+        ValueError: naming the step, the attribute and its ``target_kinds`` equivalent.
+    """
+    cls = type(step)
+    for attribute in _LEGACY_KIND_ATTRIBUTES:
+        if not hasattr(cls, attribute):
+            continue
+        value = getattr(cls, attribute)
+        # A false value said "every kind", which is no target_kinds at all.
+        kinds = (["scd1", "scd2"] if attribute == "scd_style_only" else [value]) if value else None
+        equivalent = (f"target_kinds = frozenset({{{', '.join(repr(k) for k in kinds)}}})"
+                      if kinds else "nothing: remove it")
+        raise ValueError(
+            f"{cls.__name__} declares {attribute} = {value!r}, which 0.7.0 no longer reads; declare "
+            f"{equivalent}."
+        )
 
 class LoadOrchestrator:
     """Entry point for a single entity load run.
@@ -131,7 +146,7 @@ class LoadOrchestrator:
 
     Args:
         load_context_json: JSON string containing every context section
-            (global_context, staging_context, scd_context, runtime_context,
+            (global_context, staging_context, target_context, runtime_context,
             logging_context). Optionally also hwm_context, dqd_context and
             extensions_context (the caller's own data). A platform_context or
             dqf_context section is refused with ValueError when run() parses
@@ -175,14 +190,18 @@ class LoadOrchestrator:
         # The current run()'s LoadContext, once _run_pipeline has built it: what the `finally`
         # derives scratch table names from (F240). Not a record of what was written.
         self._last_load_ctx: LoadContext | None = None
+        # The position whose step left the pipeline halted, in the last run; None when none did.
+        # A plain step after it was called but short-circuited by its template (F257).
+        self._halted_at: int | None = None
 
     # ── Public API ────────────────────────────────────────────────────────────
 
     def add(self, transformer: Any) -> LoadOrchestrator:
         """Add a transformer to the pipeline. Returns self for chaining.
 
-        The first transformer must be a SourceTransformer.
-        Subsequent entries must be ProcessTransformer instances or plain
+        The first transformer must be a SourceTransformer, or a CompositeStep of kind
+        "source" (``.set_source()``). Subsequent entries must be ProcessTransformer
+        instances, CompositeSteps of kind "process" (``.add_if()``), or plain
         callables with signature (DataFrame, LoadContext) -> DataFrame.
         spark and adapter are injected into base-class transformers at
         .run() time — not at .add() time.
@@ -259,9 +278,12 @@ class LoadOrchestrator:
            when hwm_context is present (it wins even when it found none,
            F138), else from the first one with hwm_after set; source/target
            counts from the SourceMetricsProvider. When no HWMProvider
-           matched, the watermark is read from the target table (load
-           timestamp for Data Vault, effective-from otherwise), with
-           before == after. The watermark after is held at the one before
+           matched, the watermark is read from the target table, with
+           before == after: the latest effective-from under scd1/scd2, load
+           timestamp under the Data Vault styles, and under landing the latest
+           hwm_context.hwm_column_name, rendered as StagingTransformer renders
+           it (F250). Under landing that read is a max() aggregation over the
+           whole target, one Spark action per run with no reporting step. The watermark after is held at the one before
            when the pipeline halted, or when a registered writer did not run
            (F232).
         6. Log Spark runtime configuration (post-merge).
@@ -284,6 +306,7 @@ class LoadOrchestrator:
         collector = StageMetricsCollector()
         self._last_state = None
         self._last_load_ctx = None
+        self._halted_at = None
 
         _success = False
         _error_details: dict | None = None
@@ -349,66 +372,69 @@ class LoadOrchestrator:
                 _early_exit_reason = _pipeline_state.halt_reason
                 logger.info(f"Pipeline halted early: {_early_exit_reason}")
 
-            from spark_quick_start.orchestration.transformers.conditional import (
-                ConditionalTransformer,
-            )
-            from spark_quick_start.orchestration.transformers.conditional_source import (
-                ConditionalSourceTransformer,
-            )
             from spark_quick_start.orchestration.transformers.protocols import (
                 HWMProvider,
                 SCDMetricsProvider,
                 SourceMetricsProvider,
             )
+            from spark_quick_start.orchestration.transformers.steps import (
+                CompositeStep,
+                active_leaves,
+                kind_of,
+                possible_leaves,
+                runs_when_halted,
+            )
 
-            def _unwrap(t: Any) -> Any:
-                # ConditionalTransformer wraps a single fixed inner ProcessTransformer.
-                if isinstance(t, ConditionalTransformer):
-                    return t._transformer
-                # ConditionalSourceTransformer picks between two SourceTransformers
-                # at runtime (e.g. .set_source(..., DQDTransformer(), ...)) — its
-                # HWM/metrics live on whichever one selected_source points to, not
-                # on the wrapper itself (it doesn't implement HWMProvider).
-                if isinstance(t, ConditionalSourceTransformer) and t.selected_source is not None:
-                    return t.selected_source
-                return t
+            # The real steps that ran this run, at any depth: a wrapper's branch that did not run
+            # is not among them (F247), nor a plain step after the halt, which its template
+            # short-circuited unless it runs when halted (F257). A wrapper answers for itself;
+            # a plain callable has no template and is called whatever the halt.
+            # And every step any wrapper could have run.
+            halted_at = self._halted_at
+            active = [
+                leaf for i, t in enumerate(self._transformers)
+                if halted_at is None or i <= halted_at or isinstance(t, CompositeStep)
+                or runs_when_halted(t) or kind_of(t) == "callable"
+                for leaf in active_leaves(t)
+            ]
+            possible = [leaf for t in self._transformers for leaf in possible_leaves(t)]
 
-            # Counts that are not None prove the transformer executed (a provider declares
-            # them None in __init__ and sets them inside _run(), F117) — without this guard,
-            # when multiple SCD transformers are registered via mutually-exclusive
-            # .add_if() branches (e.g. NativeSCDAppendOnlyTransformer for append_only
-            # and NativeSCDMergeTransformer for not append_only), next() picks
-            # whichever was registered first regardless of which one's predicate
-            # actually ran. The proof is the counts, not hwm_after: the post-write watermark
-            # read may fail and be swallowed, and the counts are still real.
+            # Which .add_if() branch ran is the wrapper's active_step(); the counts not None
+            # prove that a step it called completed its write (F117, F247), since a plain
+            # writer short-circuited by a halt is still called. The proof is the counts, not
+            # hwm_after: the post-write watermark read may fail and be swallowed, and the
+            # counts are still real.
             scd_tx = next(
-                (_unwrap(t) for t in self._transformers
-                 if isinstance(_unwrap(t), SCDMetricsProvider)
-                 and _unwrap(t).inserted is not None
-                 and _unwrap(t).updated is not None),
+                (t for t in active
+                 if isinstance(t, SCDMetricsProvider)
+                 and t.inserted is not None
+                 and t.updated is not None),
                 None,
             )
             if scd_tx is not None:
-                inserted = scd_tx.inserted
-                updated = scd_tx.updated
+                # Not None: the scan above admits only a step whose counts are set.
+                inserted = scd_tx.inserted or 0
+                updated = scd_tx.updated or 0
 
             # F138: with a load-context hwm_context, the step that reported for its column
-            # owns the watermark even when it found none (a first run that staged nothing):
-            # falling through to the writer or the target would report a load time from
-            # another column, and fed back as hwm_value it would skip older source rows.
+            # owns the watermark even when it found none (a first run that staged nothing).
+            # F252: and only that step. A writer reports a load time from another column, and
+            # fed back as hwm_value it would skip older source rows; with no owner, the
+            # watermark is read from the target below, or held. Without hwm_context, the first
+            # provider that reported, as before.
             hwm_owner = ctx.hwm_ctx.hwm_column_name if ctx.hwm_ctx is not None else None
+            # Among the steps that ran (F247, F257): a provider skipped by an .add_if() or a halt
+            # keeps the hwm_column it set last run, and would own a watermark it never read.
             hwm_tx = next(
-                (_unwrap(t) for t in self._transformers
-                 if hwm_owner is not None and isinstance(_unwrap(t), HWMProvider)
-                 and _unwrap(t).hwm_column == hwm_owner),
+                (t for t in active if isinstance(t, HWMProvider) and t.hwm_column == hwm_owner),
                 None,
-            ) or next(
-                (_unwrap(t) for t in self._transformers
-                 if isinstance(_unwrap(t), HWMProvider) and _unwrap(t).hwm_after is not None),
+            ) if hwm_owner is not None else next(
+                (t for t in active if isinstance(t, HWMProvider) and t.hwm_after is not None),
                 None,
             )
             hwm_before = hwm_tx.hwm_before if hwm_tx else None
             hwm_after = hwm_tx.hwm_after if hwm_tx else None
+            hwm_column = hwm_tx.hwm_column if hwm_tx else None
 
             # Unlike scd_tx, there's exactly one active source per run (picked by
             # ConditionalSourceTransformer at .set_source() time if used), so no
@@ -417,33 +443,33 @@ class LoadOrchestrator:
             # computed, e.g. DQDTransformer without hwm_context) — collapse
             # to 0 here since ExecutionMetrics's fields are typed int, not
             # Optional[int]; see SourceMetricsProvider's docstring.
-            source_tx = next(
-                (_unwrap(t) for t in self._transformers if isinstance(_unwrap(t), SourceMetricsProvider)),
-                None,
-            )
+            source_tx = next((t for t in active if isinstance(t, SourceMetricsProvider)), None)
             if source_tx is not None:
                 source_count = source_tx.source_count or 0
                 target_count = source_tx.target_count or 0
 
-            if hwm_tx is None:
+            if hwm_tx is None and ctx.hwm_ctx is not None:
+                hwm_before = hwm_after = self._target_watermark(ctx, logger)
+                hwm_column = ctx.hwm_ctx.hwm_column_name
+            elif hwm_tx is None:
                 # No provider ran (early exit or first load) — read current HWM directly.
-                # hwm_before == hwm_after because nothing changed.
+                # hwm_before == hwm_after because nothing changed. Each style names its own
+                # column (F249): a Data Vault table has no effective-from column, and its load
+                # timestamp is the nearest thing (F159). Landing always has an hwm_context.
                 from spark_quick_start.orchestration.transformers._pipeline import (
                     get_high_watermark,
                 )
                 target_path = ctx.global_ctx.target_table_path
                 if self._adapter.delta_table_exists(self._spark, target_path):
                     try:
-                        # A Data Vault table has no effective-from column; its load
-                        # timestamp is the nearest thing (F159).
-                        scd = ctx.scd_ctx
+                        scd = ctx.target_ctx
                         assert scd is not None  # validate_all() parsed it
+                        column = scd.style.watermark_column()
                         current_hwm = get_high_watermark(
-                            self._spark, target_path, self._adapter,
-                            hwm_column=scd.load_ts_column if scd.is_data_vault else scd.effective_from_column,
+                            self._spark, target_path, self._adapter, hwm_column=column,
                         )
-                        hwm_before = current_hwm
-                        hwm_after = current_hwm
+                        hwm_before = hwm_after = current_hwm
+                        hwm_column = column
                     except Exception:
                         pass
 
@@ -454,9 +480,7 @@ class LoadOrchestrator:
             # good. A writer that is no SCDMetricsProvider cannot be seen, and keeps the old rule.
             if _pipeline_state.halted:
                 held_because = "the pipeline halted"
-            elif scd_tx is None and any(
-                isinstance(_unwrap(t), SCDMetricsProvider) for t in self._transformers
-            ):
+            elif scd_tx is None and any(isinstance(t, SCDMetricsProvider) for t in possible):
                 held_because = "no registered writer ran"
             else:
                 held_because = None
@@ -477,6 +501,7 @@ class LoadOrchestrator:
             metrics.target_count = target_count
             metrics.hwm_value_before = hwm_before
             metrics.hwm_value_after = hwm_after
+            metrics.hwm_column = hwm_column
 
             logger.info(
                 f"LoadOrchestrator.run() complete"
@@ -543,17 +568,21 @@ class LoadOrchestrator:
         Raises ValueError on structural errors; other exceptions propagate
         to run() which wraps them.
         """
-        from spark_quick_start.orchestration.transformers.base import (
-            LoadContext,
-            ProcessTransformer,
-            SourceTransformer,
+        from spark_quick_start.orchestration.transformers.steps import (
+            StepServices,
+            check_kinds,
+            inject_services,
+            kind_of,
+            possible_leaves,
         )
 
         if not self._transformers:
             raise ValueError("_run_pipeline called with empty transformer list.")
 
+        # Where a step may stand is its kind: a transformer's base class, or a composite's
+        # `kind` (F247), since a wrapper is not a transformer.
         source = self._transformers[0]
-        if not isinstance(source, SourceTransformer):
+        if kind_of(source) != "source":
             raise ValueError(
                 "LoadOrchestrator: first transformer must be a SourceTransformer, "
                 f"got {type(source).__name__}. Add a StagingTransformer or "
@@ -561,7 +590,7 @@ class LoadOrchestrator:
             )
 
         for i, t in enumerate(self._transformers[1:], start=1):
-            if isinstance(t, SourceTransformer):
+            if kind_of(t) == "source":
                 raise ValueError(
                     f"LoadOrchestrator: SourceTransformer found at position {i} "
                     "(only position 0 is valid for source transformers)."
@@ -569,7 +598,9 @@ class LoadOrchestrator:
 
         # F222: a source that declares the source_context kind it reads is checked against the
         # context now, both sources of a .set_source() choice included, before either runs.
-        for step in _sources_of(source):
+        for t in self._transformers:
+            check_kinds(t)
+        for step in possible_leaves(source):
             kind = getattr(type(step), "source_kind", None)
             if kind is None:
                 continue
@@ -589,59 +620,113 @@ class LoadOrchestrator:
         # staging notebooks or reads anything. A step inside .add_if() may never run, so it is
         # left to its own check at the start of _run.
         for t in self._transformers:
-            if getattr(type(t), "scd_style_only", False):
-                ctx.scd_ctx.require_scd_style(type(t).__name__)
-            data_vault_style = getattr(type(t), "data_vault_style", None)
-            if data_vault_style is not None:
-                ctx.scd_ctx.require_data_vault_style(type(t).__name__, data_vault_style)
-            required_scd_type = getattr(type(t), "required_scd_type", None)
-            if required_scd_type is not None:
-                ctx.scd_ctx.require_scd_type(type(t).__name__, required_scd_type)
+            for leaf in possible_leaves(t):
+                _refuse_legacy_kind_attributes(leaf)
+            kinds = getattr(type(t), "target_kinds", None)
+            if kinds is not None:
+                ctx.target_ctx.require_kind(type(t).__name__, kinds)
 
         _reset_reports(self._transformers)
 
-        load_ctx = LoadContext(
-            global_ctx=ctx.global_ctx,
-            staging_ctx=ctx.staging_ctx,
-            scd_ctx=ctx.scd_ctx,
-            runtime_ctx=ctx.runtime_ctx,
-            logging_ctx=ctx.logging_ctx,
-            hwm_ctx=ctx.hwm_ctx,
-            dqd_ctx=ctx.dqd_ctx,
-            source_ctx=ctx.source_ctx,
-            extensions_ctx=ctx.extensions_ctx,
-            platform_ctx=ctx.platform_ctx,
-        )
+        load_ctx = load_context_of(ctx)
         self._last_load_ctx = load_ctx
 
         for i, t in enumerate(self._transformers):
-            if isinstance(t, (SourceTransformer, ProcessTransformer)):
-                t._spark = self._spark
-                t._adapter = self._adapter
-                t._logger = logger
-                t._metrics_collector = collector
-                t._stage_index = i
-                if hasattr(t, '_ctx_manager'):
-                    t._ctx_manager = ctx
+            inject_services(t, StepServices(
+                spark=self._spark, adapter=self._adapter, logger=logger,
+                metrics_collector=collector, stage_index=i,
+            ))
 
-        state = source.produce(load_ctx)
+        self._halted_at = None
+        state: PipelineState = source.produce(load_ctx)
         self._last_state = state
+        if state.halted:
+            self._halted_at = 0
 
-        for t in self._transformers[1:]:
-            if isinstance(t, ProcessTransformer):
+        for position, t in enumerate(self._transformers[1:], start=1):
+            if kind_of(t) == "process":
                 state = t(state, load_ctx)
             else:
                 # Plain callable shim: (DataFrame, LoadContext) -> DataFrame
                 if not callable(t):
                     raise TypeError(
                         f"LoadOrchestrator: transformer at position "
-                        f"{self._transformers.index(t)} is neither a "
+                        f"{position} is neither a "
                         f"ProcessTransformer nor a callable, got {type(t).__name__}."
                     )
                 state = state.with_df(t(state.df, load_ctx))
             self._last_state = state
+            if state.halted and self._halted_at is None:
+                self._halted_at = position
 
         return state
+
+    def _target_watermark(self, ctx: LoadContextManager, logger: OrchestratorLogger) -> str | None:
+        """The watermark of an `hwm_context` load no step reported for (F252, F250).
+
+        The target's latest `hwm_context.target_hwm_column`, which holds `hwm_column_name`'s
+        values, over this load's own rows: those whose source system column holds
+        `global_context.source_system`, as a target several source systems share keeps theirs
+        apart (F252 review). Those rows are only ones a run of this load processed, so the value
+        never passes a source row not yet loaded; Spark renders it as `StagingTransformer`
+        renders a staged one (F250 review). A target without the source system column takes all
+        its rows. The incoming `hwm_value`, held, when the column is `null`, the target or the
+        column is missing, the load takes its source system from the rows
+        (`source_system_from_source`, so its own rows cannot be told apart), no row holds a
+        value, or the read fails: never another column's value, such as a load time, which fed
+        back as `hwm_value` would skip older source rows (F138).
+
+        Cost: one Spark action, a `max` over the target, and only on such a run.
+        """
+        from pyspark.sql import functions as F
+
+        from spark_quick_start.orchestration.transformers._pipeline import latest_watermark
+
+        hwm, scd = ctx.hwm_ctx, ctx.target_ctx
+        # the caller checked hwm_ctx; parse() set the others
+        assert hwm is not None and ctx.global_ctx is not None and scd is not None
+        held = None if hwm.hwm_value is None else str(hwm.hwm_value)
+        column = hwm.target_hwm_column
+        target_path = ctx.global_ctx.target_table_path
+        core = scd.core
+        if column is None:
+            why = "hwm_context.target_hwm_column is null"
+        elif core.source_system_from_source:
+            why = ("the load takes its source system from the rows (source_system_from_source), "
+                   "so the target's rows of this load cannot be told apart")
+        else:
+            try:
+                if target_path is None or not self._adapter.delta_table_exists(self._spark, target_path):
+                    why = "the target table does not exist"
+                else:
+                    df = self._adapter.resolve_delta_table(self._spark, target_path).toDF()
+                    found = self._columns(df, column)
+                    systems = self._columns(df, core.source_system_column)
+                    if len(found) != 1:
+                        why = f"the target has {'no' if not found else 'more than one'} column {column!r}"
+                    elif len(systems) > 1:
+                        why = f"the target has more than one column {core.source_system_column!r}"
+                    else:
+                        if systems:
+                            quoted = "`" + systems[0].replace("`", "``") + "`"
+                            df = df.where(F.col(quoted) == F.lit(ctx.global_ctx.source_system))
+                        latest = latest_watermark(df, found[0])
+                        if latest is not None:
+                            return latest
+                        why = (f"no row of source system {ctx.global_ctx.source_system!r} "
+                               f"holds a value in {column!r}")
+            except Exception as exc:
+                why = f"reading {column!r} on the target failed ({type(exc).__name__}: {exc})"
+        logger.warning(
+            f"No step reported a watermark for hwm_context.hwm_column_name "
+            f"{hwm.hwm_column_name!r} and {why}: the watermark is held at hwm_value {held!r}."
+        )
+        return held
+
+    @staticmethod
+    def _columns(df: Any, name: str) -> list[str]:
+        """*df*'s columns named *name*: the exact name, else every case-insensitive match."""
+        return [c for c in df.columns if c == name] or [c for c in df.columns if c.lower() == name.lower()]
 
     def _drop_scratch(self, logger: OrchestratorLogger) -> None:
         """Drop the scratch table of every step that may write one, whatever the run's outcome.
@@ -663,22 +748,11 @@ class LoadOrchestrator:
         self._last_load_ctx = None
         if load_ctx is None:
             return
-        from spark_quick_start.orchestration.transformers.conditional import (
-            ConditionalTransformer,
-        )
-        from spark_quick_start.orchestration.transformers.conditional_source import (
-            ConditionalSourceTransformer,
-        )
         from spark_quick_start.orchestration.transformers.protocols import ScratchTableProvider
+        from spark_quick_start.orchestration.transformers.steps import possible_leaves
 
         for index, step in enumerate(self._transformers):
-            if isinstance(step, ConditionalTransformer):
-                steps: tuple[Any, ...] = (step._transformer,)
-            elif isinstance(step, ConditionalSourceTransformer):
-                steps = step.sources
-            else:
-                steps = (step,)
-            for inner in steps:
+            for inner in possible_leaves(step):
                 if not isinstance(inner, ScratchTableProvider):
                     continue
                 name = None

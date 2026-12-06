@@ -9,13 +9,14 @@ from spark_quick_start.orchestration.models import (
     GlobalContext,
     LoggingContext,
     RuntimeContext,
-    SCDContext,
     StagingContext,
+    TargetContext,
 )
 from spark_quick_start.orchestration.transformers.base import LoadContext, SourceTransformer
 from spark_quick_start.orchestration.transformers.conditional_source import (
     ConditionalSourceTransformer,
 )
+from spark_quick_start.orchestration.transformers.steps import StepServices, inject_services
 
 
 def _ctx() -> LoadContext:
@@ -26,7 +27,7 @@ def _ctx() -> LoadContext:
             "target_table_path": "/tmp/t", "staging_table_path": "/tmp/s",
         }),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({"business_key_column": "id"}),
+        target_ctx=TargetContext({'kind': 'scd2', 'business_key_column': 'id', 'properties': {}}),
         runtime_ctx=RuntimeContext({"correlation_id": "c", "pipeline_name": "p", "application_name": "a"}),
         logging_ctx=LoggingContext({}),
     )
@@ -40,35 +41,17 @@ def _source() -> SourceTransformer:
     return source
 
 
-def test_services_forwarded_to_selected_source_when_predicate_true():
-    true_source = _source()
-    false_source = _source()
-    spark = MagicMock()
-    adapter = MockPlatformAdapter()
-    logger = MagicMock()
-
+def test_inject_services_reaches_both_sources_before_either_is_chosen():
+    """F247: the wrapper no longer forwards at selection; the one injector gives both sources
+    their services, at the wrapper's position, before the run."""
+    true_source, false_source = _source(), _source()
+    spark, adapter, logger, collector = MagicMock(), MockPlatformAdapter(), MagicMock(), StageMetricsCollector()
     cst = ConditionalSourceTransformer(predicate=True, source_if_true=true_source, source_if_false=false_source)
-    cst._spark = spark
-    cst._adapter = adapter
-    cst._logger = logger
-    cst._produce(_ctx())
-
-    assert true_source._spark is spark
-    assert true_source._adapter is adapter
-    assert true_source._logger is logger
-
-
-def test_metrics_collector_forwarded_to_selected_source():
-    true_source = _source()
-    false_source = _source()
-    collector = StageMetricsCollector()
-
-    cst = ConditionalSourceTransformer(predicate=True, source_if_true=true_source, source_if_false=false_source)
-    cst._spark = cst._adapter = cst._logger = None
-    cst._metrics_collector = collector
-    cst._produce(_ctx())
-
-    assert true_source._metrics_collector is collector
+    inject_services(cst, StepServices(spark=spark, adapter=adapter, logger=logger,
+                                      metrics_collector=collector, stage_index=0))
+    for source in (true_source, false_source):
+        assert (source._spark, source._adapter, source._logger, source._metrics_collector) == (
+            spark, adapter, logger, collector)
 
 
 # ── Regression: the selected source's own lifecycle hooks must fire ───────────
@@ -92,8 +75,8 @@ class _HookedSource(SourceTransformer):
 
 
 def _wire(transformer, collector):
-    transformer._spark = transformer._adapter = transformer._logger = None
-    transformer._metrics_collector = collector
+    inject_services(transformer, StepServices(spark=None, adapter=None, logger=None,
+                                              metrics_collector=collector, stage_index=0))
     return transformer
 
 
@@ -143,29 +126,30 @@ def test_validation_error_names_the_real_source_not_the_wrapper():
     assert "'id'" in str(exc_info.value)
 
 
-def test_selected_source_is_recorded_for_the_orchestrator_scan():
-    """selected_source must still be set — LoadOrchestrator._unwrap relies on it
-    to find HWM/source-metrics values on the inner transformer."""
+def test_the_choice_is_recorded_for_the_orchestrator_scan():
+    """active_step() is how the orchestrator finds the chosen source's watermark and counts;
+    selected_source and sources are its deprecated names for one release (F247)."""
+    import pytest
+
     true_source = _HookedSource(inserted=1)
     cst = _wire(ConditionalSourceTransformer(True, true_source, _source()), StageMetricsCollector())
 
     cst.produce(_ctx())
 
-    assert cst.selected_source is true_source
+    assert cst.active_step() is true_source
+    with pytest.warns(FutureWarning, match="selected_source is deprecated"):
+        assert cst.selected_source is true_source
+    with pytest.warns(FutureWarning, match="sources is deprecated"):
+        assert cst.sources == cst.possible_steps()
 
 
 # ============================================================================
 # _ctx_manager propagation and predicate validation
 # ============================================================================
 
-def test_ctx_manager_is_forwarded_to_the_selected_source():
-    """StagingTransformer needs _ctx_manager; picking it via .set_source() must still wire it.
-
-    The orchestrator injects _ctx_manager into transformers that declare the
-    attribute, but a source chosen at runtime is reached through this wrapper,
-    not the orchestrator's loop. Without the forward, a StagingTransformer
-    selected this way would call build_staging_phase_context() on None.
-    """
+def test_a_wrapper_forwards_no_ctx_manager():
+    """F247 removed the `_ctx_manager` injection: a source declaring it is left alone, and the
+    wrapper has no such attribute to forward."""
     from spark_quick_start.orchestration.transformers.conditional_source import (
         ConditionalSourceTransformer,
     )
@@ -178,13 +162,9 @@ def test_ctx_manager_is_forwarded_to_the_selected_source():
 
     inner = _NeedsCtxManager()
     wrapper = ConditionalSourceTransformer(True, inner, MagicMock(spec=SourceTransformer))
-    sentinel = object()
-    wrapper._ctx_manager = sentinel
-
-    selected = wrapper._select_source(MagicMock())
-
-    assert selected is inner
-    assert inner._ctx_manager is sentinel
+    assert not hasattr(wrapper, "_ctx_manager")
+    assert wrapper._select_source(MagicMock()) is inner
+    assert inner._ctx_manager is None
 
 
 def test_non_callable_predicate_is_rejected_at_construction():

@@ -1,7 +1,8 @@
 """
 staging_pipeline.py — Staging phase orchestration.
 
-Contains: execute_staging_phases, create_staging_main_function,
+Contains: execute_staging_phases, create_staging_main_function, StagingMain (what it returns:
+    the notebook's entry point and its preview),
     initialize_logging, and private helpers _build_dag,
     _execute_sequential, _process_staging_results.
 Does NOT contain: EDW load pipeline logic, platform-specific imports,
@@ -15,11 +16,10 @@ Usage (load orchestrator)::
 Usage (staging notebook)::
 
     main = create_staging_main_function(create_staging_dataframe, adapter=adapter)
-    result = main(stage_context_str)
+    result = main(stage_context_str)   # the orchestrator's payload, or the load-entity JSON
 """
 from __future__ import annotations
 
-import inspect
 import json
 import logging
 import sys
@@ -35,7 +35,6 @@ import pyspark.sql.functions as F
 
 from spark_quick_start.adapters.platform_adapter import PlatformAdapter
 from spark_quick_start.logger import OrchestratorLogger
-from spark_quick_start.orchestration.context_manager import LoadContextManager, parse_context
 from spark_quick_start.orchestration.delta_utils import (
     run_with_delta_retry,
     write_staging_data,
@@ -45,8 +44,10 @@ from spark_quick_start.orchestration.notebook_executor import (
     NotebookExecutionResult,
     NotebookExecutor,
 )
+from spark_quick_start.orchestration.staging_phase import _is_load_entity, phase_of, staging_phase
 
 __all__ = [
+    "StagingMain",
     "create_staging_main_function",
     "execute_staging_phases",
     "initialize_logging",
@@ -121,22 +122,67 @@ def _resolve_notebook_name(
 # STAGING MAIN FUNCTION FACTORY
 # ============================================================================
 
-def _accepts_keyword(fn: Callable[..., Any], name: str) -> bool:
-    """Whether a staging function declares a parameter *name* that can be passed by keyword.
+class StagingMain:
+    """A staging notebook's entry point, returned by ``create_staging_main_function``.
 
-    A function taking only ``**kwargs`` is not asked, so it keeps receiving exactly its four
-    arguments. A callable whose signature cannot be read is treated as four-parameter.
+    Called with the notebook's one argument, it stages: builds the phase, runs the business
+    function, drops and writes the phase's staging table, and returns an ``ExecutionResult``.
+    ``preview`` runs the business function without writing, for a notebook run by hand (F258).
     """
-    try:
-        parameter = inspect.signature(fn).parameters.get(name)
-    except (TypeError, ValueError):
-        return False
-    return parameter is not None and parameter.kind is not inspect.Parameter.POSITIONAL_ONLY
 
+    def __init__(self, run: Callable[..., ExecutionResult], create_staging_dataframe_fn: Callable[..., Any],
+                 adapter: PlatformAdapter) -> None:
+        self._run = run
+        self._fn = create_staging_dataframe_fn
+        self._adapter = adapter
 
-def _accepts_hwm_context(fn: Callable[..., Any]) -> bool:
-    """Whether a staging function asks for the load's `hwm_context` (F138, decision 9)."""
-    return _accepts_keyword(fn, "hwm_context")
+    def __call__(
+        self,
+        stage_context_str: str,
+        *,
+        stage_name: str | None = None,
+        data_storage_path: str | None = None,
+        data_eng_path: str | None = None,
+    ) -> ExecutionResult:
+        """Stage: the payload the orchestrator sends, or the load-entity JSON as stored (F254)."""
+        return self._run(stage_context_str, stage_name=stage_name,
+                         data_storage_path=data_storage_path, data_eng_path=data_eng_path)
+
+    def preview(
+        self,
+        stage_context_str: str,
+        *,
+        stage_name: str | None = None,
+        data_storage_path: str | None = None,
+        data_eng_path: str | None = None,
+    ) -> Any | None:
+        """The business function's frame for a run by hand; ``None`` from a pipeline.
+
+        Given the load-entity JSON, it builds the running notebook's phase as ``staging_phase``
+        does, with this ``main``'s adapter and the same keyword arguments, and returns what the
+        business function returns: a lazy frame, nothing dropped or written. Given a phase
+        payload, as the orchestrator sends (or one built by hand), it returns ``None`` without
+        building a phase or calling the function, so a notebook may keep the call: a pipeline
+        run pays only a JSON parse of what the orchestrator itself serialized.
+
+        Raises:
+            ValueError: for text that is not a JSON object (only ever typed or pasted by hand),
+                and for a load entity whose stage cannot be chosen or that fails validation, as
+                ``staging_phase`` does.
+        """
+        try:
+            data = json.loads(stage_context_str)
+        except ValueError as exc:
+            raise ValueError(f"main.preview: stage_context_str is not JSON: {exc}") from exc
+        if not isinstance(data, dict):
+            raise ValueError(
+                f"main.preview: stage_context_str is a JSON {type(data).__name__}, not the "
+                "load-entity object or a phase payload")
+        if not _is_load_entity(data):
+            return None
+        phase = staging_phase(stage_context_str, adapter=self._adapter, stage_name=stage_name,
+                              data_storage_path=data_storage_path, data_eng_path=data_eng_path)
+        return phase.call(self._fn)
 
 
 def create_staging_main_function(
@@ -145,7 +191,7 @@ def create_staging_main_function(
     log_init_fn: Callable | None = None,
     get_logs_fn: Callable | None = None,
     spark: Any | None = None,
-) -> Callable[[str], ExecutionResult]:
+) -> StagingMain:
     """Factory that wraps staging business logic in standardised orchestration.
 
     Args:
@@ -168,7 +214,14 @@ def create_staging_main_function(
         get_logs_fn: Optional ``get_logs_json`` from spark_logging.
 
     Returns:
-        ``main(stage_context_str: str) -> ExecutionResult``
+        A ``StagingMain``: ``main(stage_context_str, *, stage_name=None, data_storage_path=None,
+        data_eng_path=None) -> ExecutionResult``. ``stage_context_str`` is the payload the
+        orchestrator sends, or the load-entity JSON as stored, from which ``main`` builds the
+        running notebook's phase with
+        :func:`~spark_quick_start.orchestration.staging_phase.staging_phase` (F254); the keyword
+        arguments are that function's. Either way ``main`` drops and writes the phase's staging
+        table. ``main.preview(...)`` runs the business function without writing, for a run by
+        hand, and returns ``None`` from a pipeline (F258).
     """
     if spark is not None:
         warnings.warn(
@@ -191,37 +244,35 @@ def create_staging_main_function(
                 pass
         return ""
 
-    passes_hwm_context = _accepts_hwm_context(create_staging_dataframe_fn)
-    passes_extensions_context = _accepts_keyword(create_staging_dataframe_fn, "extensions_context")
-
-    def main(stage_context_str: str) -> ExecutionResult:
+    def main(
+        stage_context_str: str,
+        *,
+        stage_name: str | None = None,
+        data_storage_path: str | None = None,
+        data_eng_path: str | None = None,
+    ) -> ExecutionResult:
         start_time = datetime.now(UTC)
         metrics = ExecutionMetrics(start_time=start_time.isoformat())
         correlation_id = str(uuid.uuid4())
         logger = None
 
         try:
-            (global_context, staging_context, logging_context,
-             _runtime_context, correlation_id, current_nb_name) = parse_context(
-                stage_context_str, _adapter
+            # One phase, whichever form the notebook was given (F254); the business function
+            # gets the same arguments from either.
+            phase = staging_phase(
+                stage_context_str, adapter=_adapter, stage_name=stage_name,
+                data_storage_path=data_storage_path, data_eng_path=data_eng_path,
             )
+            correlation_id = phase.runtime_context.get("correlation_id") or str(uuid.uuid4())
+            current_nb_name = phase.stage_name
 
-            logger = initialize_logging(logging_context, correlation_id, staging_context, log_init_fn)
+            logger = initialize_logging(phase.logging_context, correlation_id, phase.staging_context, log_init_fn)
             logger.info(f"Starting staging: {current_nb_name} | correlation_id={correlation_id}")
 
-            full_context = json.loads(stage_context_str)
-            storage_path = full_context.get("platform_context", {}).get("data_storage_lakehouse_path", "")
-            staging_table = global_context["staging_table_path"]
-
-            # F138: the load's hwm_context, to a function whose signature asks for it.
-            extra: dict[str, Any] = {}
-            if passes_hwm_context:
-                extra["hwm_context"] = full_context.get("hwm_context")
-            if passes_extensions_context:
-                extra["extensions_context"] = full_context.get("extensions_context", {})
-            staging_df = create_staging_dataframe_fn(
-                storage_path, staging_context, global_context, current_nb_name, **extra
-            ).withColumn("NotebookName", F.lit(_resolve_notebook_name(current_nb_name, staging_table)))
+            staging_table = phase.phase_table_path
+            # F138: hwm_context and extensions_context, to a function whose signature asks for them.
+            staging_df = phase.call(create_staging_dataframe_fn).withColumn(
+                "NotebookName", F.lit(_resolve_notebook_name(current_nb_name, staging_table)))
 
             # Drop last run's table only now that the business logic has produced a frame (F238):
             # the frame's session serves the drop on every platform, and a staging function that
@@ -274,7 +325,7 @@ def create_staging_main_function(
                 correlation_id=correlation_id,
             )
 
-    return main
+    return StagingMain(main, create_staging_dataframe_fn, _adapter)
 
 
 # ============================================================================
@@ -282,7 +333,7 @@ def create_staging_main_function(
 # ============================================================================
 
 def _build_dag(
-    ctx_manager: LoadContextManager,
+    ctx_manager: Any,
     timeout_seconds: int,
     logger: Any,
     stage_indices: list[int] | None = None,
@@ -300,15 +351,13 @@ def _build_dag(
         _path = stages[idx].get("path")
         nb_path = f"{_path}/{nb_name}" if _path else nb_name
         activity_name = f"Stage_{idx + 1}_{nb_name}"
-        phase_context = ctx_manager.build_staging_phase_context(idx, nb_name)
-        staging_tables.append(phase_context["global_context"]["staging_table_path"])
+        phase = phase_of(ctx_manager, idx)
+        staging_tables.append(phase.phase_table_path)
         activities.append({
             "name": activity_name,
             "path": nb_path,
             "timeoutPerCellInSeconds": timeout_seconds,
-            "args": {
-                "stage_context_str": json.dumps(phase_context, default=str, ensure_ascii=False)
-            },
+            "args": {"stage_context_str": phase.to_json()},
         })
         logger.info(f"Prepared stage {idx + 1}: {nb_name}")
 
@@ -321,7 +370,7 @@ def _build_dag(
 
 
 def _execute_sequential(
-    ctx_manager: LoadContextManager,
+    ctx_manager: Any,
     executor: NotebookExecutor,
     timeout_seconds: int,
     logger: Any,
@@ -337,16 +386,14 @@ def _execute_sequential(
         _path = stage.get("path")
         nb_path = f"{_path}/{nb_name}" if _path else nb_name
         activity_name = f"Stage_{idx + 1}_{nb_name}"
-        phase_context = ctx_manager.build_staging_phase_context(idx, nb_name)
-        staging_tables.append(phase_context["global_context"]["staging_table_path"])
+        phase = phase_of(ctx_manager, idx)
+        staging_tables.append(phase.phase_table_path)
 
         activity: dict[str, Any] = {
             "name": activity_name,
             "path": nb_path,
             "timeoutPerCellInSeconds": timeout_seconds,
-            "args": {
-                "stage_context_str": json.dumps(phase_context, default=str, ensure_ascii=False)
-            },
+            "args": {"stage_context_str": phase.to_json()},
         }
         activities.append(activity)
         logger.info(f"Executing stage {idx + 1}/{total}: {nb_name}")
@@ -423,7 +470,7 @@ def _process_staging_results(
 
 
 def execute_staging_phases(
-    ctx_manager: LoadContextManager,
+    ctx_manager: Any,
     executor: NotebookExecutor,
     logger: Any,
 ) -> tuple[list[str], int, int]:
@@ -437,7 +484,8 @@ def execute_staging_phases(
     * Batched parallel: groups of *N* notebooks (``max_parallel_staging``).
 
     Args:
-        ctx_manager: Parsed and validated load context manager.
+        ctx_manager: The parsed, validated sections: the ``LoadContext`` the staging step
+            receives, or a ``LoadContextManager``. Each phase is built by ``phase_of`` (F254).
         executor: NotebookExecutor instance wrapping a PlatformAdapter.
         logger: Logger instance for orchestration events.
 

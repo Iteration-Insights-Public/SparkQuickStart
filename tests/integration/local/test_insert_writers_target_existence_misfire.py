@@ -14,6 +14,7 @@ import pytest
 
 from spark_quick_start.adapters.local_adapter import LocalAdapter
 from spark_quick_start.orchestration import LoadOrchestrator, dv_hub_pipeline, dv_satellite_pipeline
+from spark_quick_start.orchestration.context_migration import migrate_scd_context
 from spark_quick_start.orchestration.staging_pipeline import create_staging_main_function
 from spark_quick_start.orchestration.transformers import (
     CandidateGuardTransformer,
@@ -70,7 +71,10 @@ def _append_context(root):
                 {"name": "name", "type": "string", "nullable": True, "metadata": {}}]},
         },
         "staging_context": {"stages": [{"nb_name": "NB_Stage_Customer"}]},
-        "scd_context": {"business_key_column": "customer_id", "load_type": "Incremental", "scd_type": "scd2"},
+        "target_context": {'kind': 'scd2',
+                        'business_key_column': 'customer_id',
+                        'load_type': 'Incremental',
+                        'properties': {}},
         "runtime_context": {"correlation_id": "run", "pipeline_name": "customer", "application_name": "crm"},
         "logging_context": {"logging_level": "INFO", "log_file_name": "customer", "log_file_dir": f"{root}/logs"},
     })
@@ -145,7 +149,7 @@ def _vault_context(root, style, table):
     return json.dumps({
         "global_context": {"id": "ent_1", "entity_name": "Customer", "source_system": "CRM",
                            "target_table_path": f"{root}/vault/{table}", "staging_table_path": f"{root}/unused"},
-        "scd_context": scd_context,
+        "target_context": migrate_scd_context(scd_context),
         "runtime_context": {"correlation_id": "run", "pipeline_name": table, "application_name": "vault"},
         "logging_context": {"logging_level": "INFO", "log_file_name": table, "log_file_dir": f"{root}/logs"},
         "dqd_context": {"source_kind": "delta", "source_identifier": f"{root}/bronze/customers",

@@ -479,13 +479,18 @@ def python_problems(text: str) -> Report:
 # object.
 OPAQUE = frozenset({"global_context.staging_table_schema", "staging_context.stages[].staging_context"})
 _STAGES = "staging_context.stages[]"
+# F259: `target_context` holds `kind` and the core keys at the top and the kind's own keys under
+# `properties`. Declared from the parser's own tables, not recorded: `TargetContext` copies the
+# section by iterating it, which notes nothing. The kind's keys are checked against that kind's.
+_TARGET = "target_context"
+_TARGET_PROPERTIES = "target_context.properties"
 # A load context that validates: every required field set, so the library's own reading runs
 # to the end. Its values are irrelevant; which keys are read is what is recorded.
 _MINIMAL = {
     "global_context": {"id": "ent_1", "entity_name": "e", "source_system": "s", "target_table_path": "t",
                        "staging_table_path": "p", "staging_table_schema": {"type": "struct", "fields": []}},
     "staging_context": {"stages": [{"nb_name": "nb"}]},
-    "scd_context": {"business_key_column": "k"},
+    "target_context": {'kind': 'scd2', 'business_key_column': 'k', 'properties': {}},
     "runtime_context": {"correlation_id": "c", "pipeline_name": "p", "application_name": "a"},
     "logging_context": {"logging_level": "INFO", "log_file_name": "f", "log_file_dir": "d"},
     "hwm_context": {"hwm_column_name": "m", "hwm_value": "v"},
@@ -535,7 +540,7 @@ def context_schema() -> dict[str, set[str]]:
     adversary, against a lexical scan). A read on a branch this context does not take is not
     found, and shows up as a false alarm on the example that uses it, not as a silent pass.
     """
-    from spark_quick_start.orchestration import context_manager
+    from spark_quick_start.orchestration import context_manager, models
 
     log: dict[str, set[str]] = {}
     sections = {name: _Recording(body, name, log) for name, body in _MINIMAL.items() if name != "staging_context"}
@@ -543,11 +548,36 @@ def context_schema() -> dict[str, set[str]]:
     sections["staging_context"] = _Recording({"stages": stages}, "staging_context", log)
     top = _Recording(sections, "", log)
     fake_json = types.SimpleNamespace(loads=lambda _text: top, dumps=json.dumps)
-    with mock.patch.object(context_manager, "json", fake_json):
+    # The sections copy what they hold into read-only containers (F256); the copy reads every key
+    # by iterating, which notes nothing, and later reads would go to the copy. Kept as the
+    # recording dicts instead, every read the code makes is noted where it is made.
+    with mock.patch.object(context_manager, "json", fake_json), \
+            mock.patch.object(models, "_freeze", lambda value: value):
         manager = context_manager.LoadContextManager("{}").parse("storage", "engineering")
         manager.validate_all()
         manager.build_staging_phase_context(0, "nb")
+    log[_TARGET] |= {"kind", "properties", *models._TARGET_CORE_KEYS}
+    log[_TARGET_PROPERTIES] = set().union(*models._TARGET_PROPERTIES.values())
     return log
+
+
+def _target_properties_problems(section: dict[str, Any], line: int, problems: list[tuple[int, str]]) -> None:
+    from spark_quick_start.orchestration import models
+
+    kind = section.get("kind")
+    own = models._TARGET_PROPERTIES.get(kind) if isinstance(kind, str) else None
+    if own is None:
+        problems.append((line, f"`{_TARGET}.kind` is {kind!r}, not one of {list(models._TARGET_KINDS)}"))
+        return
+    properties = section.get("properties")
+    if properties is None:
+        return
+    if not isinstance(properties, dict):
+        problems.append((line, f"`{_TARGET_PROPERTIES}` is {type(properties).__name__}; the library reads it as an object"))
+        return
+    for key in properties:
+        if key not in own:
+            problems.append((line, f"{_TARGET_PROPERTIES} has a key {key!r} that kind {kind!r} does not read"))
 
 
 def _looks_like_section(key: str, sections: set[str]) -> bool:
@@ -589,6 +619,8 @@ def _object_problems(value: Any, path: str, schema: dict[str, set[str]], line: i
     known = schema.get(path)
     if known is None:
         return
+    if path == _TARGET:
+        _target_properties_problems(value, line, problems)
     for key in value:
         child = f"{path}.{key}" if path else key
         if key not in known:

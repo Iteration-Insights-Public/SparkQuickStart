@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from pyspark.sql import SparkSession
 
     from spark_quick_start.adapters.platform_adapter import PlatformAdapter
-    from spark_quick_start.orchestration.models import SCDContext
+    from spark_quick_start.orchestration.target_styles import DataVaultConfig
 
 __all__ = ["HASH_ALGORITHMS", "HashSettings", "check_hash_seal", "hash_hex", "hash_settings", "write_hash_seal"]
 
@@ -74,7 +74,7 @@ class HashSettings:
                 f"{_PREFIX}null_token": self.null_token, f"{_PREFIX}time_zone": self.time_zone}
 
 
-def hash_settings(scd: SCDContext, spark: SparkSession) -> HashSettings:
+def hash_settings(scd: DataVaultConfig, spark: SparkSession) -> HashSettings:
     """The settings a Data Vault load hashes with: the context's algorithm and separator, the
     one null token, and the session's time zone. Shared by the satellite detector, which
     computes the diff, and the writers, which seal it, so the two cannot disagree."""
@@ -121,7 +121,7 @@ def check_hash_seal(adapter: PlatformAdapter, spark: SparkSession, identifier: s
             raise ValueError(
                 f"{identifier!r} is sealed with hash settings {sealed}, and this load would compute "
                 f"its hash diff with {wanted}. A table hashed two ways reports changes that did not "
-                "happen; align the load's scd_context with the seal."
+                "happen; align the load's target_context with the seal."
             )
         return False
     if not adapter.read_delta(spark, identifier).isEmpty():

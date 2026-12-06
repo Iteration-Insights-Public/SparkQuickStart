@@ -11,12 +11,13 @@ from __future__ import annotations
 import pytest
 
 from conftest import is_serverless_session
+from spark_quick_start.orchestration.context_migration import migrate_scd_context
 from spark_quick_start.orchestration.models import (
     GlobalContext,
     LoggingContext,
     RuntimeContext,
-    SCDContext,
     StagingContext,
+    TargetContext,
 )
 from spark_quick_start.orchestration.transformers.base import LoadContext
 from spark_quick_start.orchestration.transformers.staged_key_guard import StagedKeyGuardTransformer
@@ -31,8 +32,8 @@ def _ctx(*, source_system_from_source: bool = False, scd_type: str = "scd2", **s
             "target_table_path": "/tmp/t", "staging_table_path": "/tmp/s",
         }),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({"business_key_column": "id", "scd_type": scd_type,
-                            "source_system_from_source": source_system_from_source, **scd}),
+        target_ctx=TargetContext(migrate_scd_context({"business_key_column": "id", "scd_type": scd_type,
+                            "source_system_from_source": source_system_from_source, **scd})),
         runtime_ctx=RuntimeContext({
             "correlation_id": "c", "pipeline_name": "p", "application_name": "a",
             "serverless": is_serverless_session(),

@@ -8,12 +8,13 @@ from pyspark.sql import functions as F
 from pyspark.sql.types import LongType, StringType, StructField, StructType, TimestampType
 
 from conftest import is_serverless_session
+from spark_quick_start.orchestration.context_migration import migrate_scd_context
 from spark_quick_start.orchestration.models import (
     GlobalContext,
     LoggingContext,
     RuntimeContext,
-    SCDContext,
     StagingContext,
+    TargetContext,
 )
 from spark_quick_start.orchestration.transformers.base import LoadContext
 from spark_quick_start.orchestration.transformers.change_detector import (
@@ -146,11 +147,10 @@ def _ctx_graceful(staging_schema=_STAGING_SCHEMA_ABC):
             "staging_table_schema": staging_schema,
         }),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({
-            "business_key_column": "id",
-            "scd_type": "scd2",
-            "load_type": "Incremental",
-        }),
+        target_ctx=TargetContext({'kind': 'scd2',
+                            'business_key_column': 'id',
+                            'load_type': 'Incremental',
+                            'properties': {}}),
         runtime_ctx=RuntimeContext({
             "correlation_id": "c1", "pipeline_name": "p", "application_name": "a",
             "serverless": is_serverless_session(),
@@ -210,9 +210,10 @@ def test_missing_staging_schema_raises(spark):
             "target_table_path": "/tmp/t", "staging_table_path": "/tmp/s",
         }),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({
-            "business_key_column": "id", "scd_type": "scd2", "load_type": "Incremental",
-        }),
+        target_ctx=TargetContext({'kind': 'scd2',
+                            'business_key_column': 'id',
+                            'load_type': 'Incremental',
+                            'properties': {}}),
         runtime_ctx=RuntimeContext({
             "correlation_id": "c", "pipeline_name": "p", "application_name": "a",
             "serverless": is_serverless_session(),
@@ -286,8 +287,8 @@ def _graceful_hash(spark, step, ctx):
 
 def _graceful_ctx_with(**scd):
     ctx = _ctx_graceful()
-    return LoadContext(**{**ctx.__dict__, "scd_ctx": SCDContext({
-        "business_key_column": "id", "scd_type": "scd2", "load_type": "Incremental", **scd})})
+    return LoadContext(**{**ctx.__dict__, "target_ctx": TargetContext(migrate_scd_context({
+        "business_key_column": "id", "scd_type": "scd2", "load_type": "Incremental", **scd}))})
 
 
 def _xxhash_sep(spark, separator, *literals):

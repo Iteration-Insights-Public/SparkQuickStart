@@ -16,11 +16,15 @@ from typing import TYPE_CHECKING, Any
 
 from pyspark.sql import functions as F
 
-from spark_quick_start.orchestration.models import SCDContext
+from spark_quick_start.orchestration.target_styles import ScdConfig, TargetCore
 from spark_quick_start.orchestration.transformers._constants import (
     CHANGE_TYPE as _CHANGE_TYPE,
 )
-from spark_quick_start.orchestration.transformers._constants import INTERNAL_COLUMNS, Constants
+from spark_quick_start.orchestration.transformers._constants import (
+    INTERNAL_COLUMNS,
+    SCD_KINDS,
+    Constants,
+)
 from spark_quick_start.orchestration.transformers._constants import (
     PREV_VERSION as _PREV_VERSION,
 )
@@ -44,12 +48,12 @@ if TYPE_CHECKING:
     from pyspark.sql import DataFrame
 
 
-def _stamp_audit(df: DataFrame, s: SCDContext, scd_effective_from: datetime, correlation_id: str) -> DataFrame:
+def _stamp_audit(df: DataFrame, k: TargetCore, s: ScdConfig, scd_effective_from: datetime, correlation_id: str) -> DataFrame:
     """Stamp scdEffectiveFrom, scdEffectiveTo (MAX), scdCurrentFlag, scdCorrelationId.
 
     scd_effective_from must be a timezone-aware datetime — F.lit() serializes it as UTC,
     avoiding session-timezone drift on non-UTC Spark clusters. So is the open row's
-    effective-to, `scd_context.default_max_timestamp` read as a UTC instant (F106; spark-delta-cost
+    effective-to, `target_context.properties.default_max_timestamp` read as a UTC instant (F106; spark-delta-cost
     6): the string the shipped default used to be was read in the session's time zone.
     """
     return (
@@ -57,7 +61,7 @@ def _stamp_audit(df: DataFrame, s: SCDContext, scd_effective_from: datetime, cor
         .withColumn(s.effective_from_column, F.lit(scd_effective_from).cast("timestamp"))
         .withColumn(s.effective_to_column, F.lit(s.default_max_timestamp_utc).cast("timestamp"))
         .withColumn(s.current_flag_column, F.lit(s.current_flag_value))
-        .withColumn(s.correlation_id_column, F.lit(correlation_id))
+        .withColumn(k.correlation_id_column, F.lit(correlation_id))
     )
 
 
@@ -143,8 +147,8 @@ class NativeSCDMergeTransformer(ProcessTransformer, HWMProvider):
             Unreachable from a pipeline built by pipeline_factory (F24).
     """
 
-    # F156: refused under a Data Vault style, at composition (LoadOrchestrator) and in _run.
-    scd_style_only = True
+    # F156: the SCD kinds only, refused otherwise at composition (LoadOrchestrator) and in _run.
+    target_kinds = SCD_KINDS
 
     def __init__(self) -> None:
         # None until _run sets them: the orchestrator reads the counts of the writer whose
@@ -156,13 +160,13 @@ class NativeSCDMergeTransformer(ProcessTransformer, HWMProvider):
         self.hwm_column: str | None = None
 
     def _run(self, state: PipelineState, ctx: LoadContext) -> PipelineState:
-        ctx.scd_ctx.require_scd_style(type(self).__name__)
+        # The style's own view (F249): an SCD step cannot read a Data Vault field.
+        k, s = ctx.target_ctx.core, ctx.target_ctx.scd_config(type(self).__name__)
         from spark_quick_start.logger import OrchestratorLogger
         logger = self._logger or OrchestratorLogger()
 
-        s = ctx.scd_ctx
-        bk = s.business_key_column
-        ss = s.source_system_column
+        bk = k.business_key_column
+        ss = k.source_system_column
         target_path = ctx.global_ctx.target_table_path
         correlation_id = ctx.runtime_ctx.correlation_id
         assert correlation_id, "RuntimeContext.validate() requires correlation_id (F116)"  # no fallback
@@ -187,7 +191,7 @@ class NativeSCDMergeTransformer(ProcessTransformer, HWMProvider):
         # ── Group A: new + changed with audit fields ──────────────────────────
         group_a = _stamp_audit(
             candidates.filter(F.col(_CHANGE_TYPE).isin("new", "changed")),
-            s, scd_effective_from, correlation_id,
+            k, s, scd_effective_from, correlation_id,
         )
 
         merged = group_a
@@ -196,10 +200,10 @@ class NativeSCDMergeTransformer(ProcessTransformer, HWMProvider):
         # way an update is. execute_scd_merge matches them to the target row and flags it,
         # leaving its business columns, hash and version. No close-out, no new version. No
         # Spark action: the candidates are counted by the MERGE's own metrics, as `updated`.
-        if s.scd_type == "scd1":
+        if k.kind == "scd1":
             soft_deletes = _stamp_audit(
                 candidates.filter(F.col(_CHANGE_TYPE) == "deleted"),
-                s, scd_effective_from, correlation_id,
+                k, s, scd_effective_from, correlation_id,
             )
             merged = merged.unionByName(soft_deletes, allowMissingColumns=True)
 
@@ -208,7 +212,7 @@ class NativeSCDMergeTransformer(ProcessTransformer, HWMProvider):
         # target row (current flag = inactive_flag_value, effective-to = T-1μs) regardless of
         # load type — the old version must no longer be current before the new one
         # is inserted.
-        if s.scd_type == "scd2":
+        if k.kind == "scd2":
             needs_closeout = candidates.filter(F.col(_CHANGE_TYPE).isin("changed", "deleted"))
             # One Spark action for the whole scd2 path, consumed three times below:
             # this skip, the assertion, and Group D's skip. Previously there were two
@@ -280,7 +284,7 @@ class NativeSCDMergeTransformer(ProcessTransformer, HWMProvider):
         # Each deleted entity needs a new version row (version = prev + 1, deleted_flag = Y)
         # in addition to the close-out from Group C.  The scdHash from SCDChangeDetectorTransformer
         # is already correct for both source-deleted and full-load-deleted candidates.
-        if s.scd_type == "scd2":
+        if k.kind == "scd2":
             deleted_candidates = candidates.filter(F.col(_CHANGE_TYPE) == "deleted")
             # Reuses the single probe above. `deleted` is a subset of `changed ∪ deleted`,
             # so a batch with changes but no deletes now reaches a lazy no-op
@@ -292,7 +296,7 @@ class NativeSCDMergeTransformer(ProcessTransformer, HWMProvider):
                 new_deleted = deleted_candidates.withColumn(
                     s.version_column, F.col(_PREV_VERSION) + 1
                 )
-                group_d = _stamp_audit(new_deleted, s, scd_effective_from, correlation_id)
+                group_d = _stamp_audit(new_deleted, k, s, scd_effective_from, correlation_id)
                 merged = merged.unionByName(group_d, allowMissingColumns=True)
 
         # ── Register staging view and execute MERGE ───────────────────────────
@@ -312,7 +316,7 @@ class NativeSCDMergeTransformer(ProcessTransformer, HWMProvider):
             except Exception as exc:
                 _warn_watermark_unread(logger, "before", target_path, exc)
 
-        pre_version = execute_scd_merge(self._spark, s, target_path, view_name, self._adapter, logger,
+        pre_version = execute_scd_merge(self._spark, ctx.target_ctx, target_path, view_name, self._adapter, logger,
                                         target_exists=state.target_exists)
         self.inserted, self.updated, _ = capture_merge_statistics(
             self._spark, target_path, pre_version, self._adapter, logger
@@ -363,8 +367,8 @@ class NativeSCDAppendOnlyTransformer(ProcessTransformer, HWMProvider):
     Requires self._spark to be set (injected by the pipeline runner).
     """
 
-    # F156: refused under a Data Vault style, at composition (LoadOrchestrator) and in _run.
-    scd_style_only = True
+    # F156: the SCD kinds only, refused otherwise at composition (LoadOrchestrator) and in _run.
+    target_kinds = SCD_KINDS
 
     def __init__(self) -> None:
         # None until _run sets them (F117); `updated` is then always 0, as this load style never
@@ -378,11 +382,11 @@ class NativeSCDAppendOnlyTransformer(ProcessTransformer, HWMProvider):
         self.hwm_column: str | None = None
 
     def _run(self, state: PipelineState, ctx: LoadContext) -> PipelineState:
-        ctx.scd_ctx.require_scd_style(type(self).__name__)
+        # The style's own view (F249): an SCD step cannot read a Data Vault field.
+        k, s = ctx.target_ctx.core, ctx.target_ctx.scd_config(type(self).__name__)
         from spark_quick_start.logger import OrchestratorLogger
         logger = self._logger or OrchestratorLogger()
 
-        s = ctx.scd_ctx
         target_path = ctx.global_ctx.target_table_path
         correlation_id = ctx.runtime_ctx.correlation_id
         assert correlation_id, "RuntimeContext.validate() requires correlation_id (F116)"  # no fallback
@@ -390,7 +394,7 @@ class NativeSCDAppendOnlyTransformer(ProcessTransformer, HWMProvider):
 
         changed = state.df.filter(F.col(_CHANGE_TYPE) == "changed")
         if not changed.isEmpty():
-            sample = [r[s.business_key_column] for r in changed.limit(5).collect()]
+            sample = [r[k.business_key_column] for r in changed.limit(5).collect()]
             raise ValueError(
                 f"{type(self).__name__}: candidates classified as 'changed' for an "
                 f"append-only entity — immutable events must not change. "
@@ -399,7 +403,7 @@ class NativeSCDAppendOnlyTransformer(ProcessTransformer, HWMProvider):
 
         insert_rows = _stamp_audit(
             state.df.filter(F.col(_CHANGE_TYPE) == "new"),
-            s, scd_effective_from, correlation_id,
+            k, s, scd_effective_from, correlation_id,
         )
         final = _drop_internal(insert_rows, state.debug_columns)
         view_name = f"_fqs_native_append_only_{uuid.uuid4().hex}"

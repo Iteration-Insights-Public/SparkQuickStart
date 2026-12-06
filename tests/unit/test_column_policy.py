@@ -59,5 +59,5 @@ def test_a_data_vault_scd_context_defaults_come_from_those_constants(monkeypatch
     monkeypatch.setattr(models.Constants, "DV_LOAD_TS_COLUMN", "X1")
     monkeypatch.setattr(models.Constants, "DV_LOAD_END_TS_COLUMN", "X2")
     monkeypatch.setattr(models.Constants, "DV_HASH_SEPARATOR", "##")
-    ctx = models.SCDContext({"business_key_column": "HashKey", "scd_type": "dv_hub"})
+    ctx = models.TargetContext({'kind': 'dv_hub', 'business_key_column': 'HashKey', 'properties': {}})
     assert (ctx.load_ts_column, ctx.load_end_ts_column, ctx.hash_separator) == ("X1", "X2", "##")

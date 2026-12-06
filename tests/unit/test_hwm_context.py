@@ -18,8 +18,8 @@ from spark_quick_start.orchestration.models import (
     HWMContext,
     LoggingContext,
     RuntimeContext,
-    SCDContext,
     StagingContext,
+    TargetContext,
 )
 from spark_quick_start.orchestration.staging_pipeline import create_staging_main_function
 from spark_quick_start.orchestration.transformers.base import LoadContext
@@ -64,7 +64,7 @@ def _load_context(**extra) -> str:
                            "staging_table_path": "/s",
                            "staging_table_schema": {"type": "struct", "fields": []}},
         "staging_context": {"stages": [{"nb_name": "NB_A"}]},
-        "scd_context": {"business_key_column": "id"},
+        "target_context": {'kind': 'scd2', 'business_key_column': 'id', 'properties': {}},
         "runtime_context": {"correlation_id": "c", "pipeline_name": "p", "application_name": "a"},
         "logging_context": {"logging_level": "INFO", "log_file_name": "f", "log_file_dir": "/l"},
         **extra,
@@ -166,7 +166,7 @@ class TestStagingFunction:
         assert seen == {}
 
     def test_a_positional_only_hwm_context_is_not_passed_by_keyword(self):
-        from spark_quick_start.orchestration.staging_pipeline import _accepts_hwm_context
+        from spark_quick_start.orchestration.staging_phase import _accepts_keyword
 
         def positional(a, b, c, d, hwm_context=None, /):
             return None
@@ -174,8 +174,8 @@ class TestStagingFunction:
         def keyword(a, b, c, d, *, hwm_context=None):
             return None
 
-        assert not _accepts_hwm_context(positional)
-        assert _accepts_hwm_context(keyword)
+        assert not _accepts_keyword(positional, "hwm_context")
+        assert _accepts_keyword(keyword, "hwm_context")
 
 
 # --- StagingTransformer as a watermark provider ----------------------------------------------
@@ -186,9 +186,10 @@ _MODULE = "spark_quick_start.orchestration.transformers.staging"
 def _ctx(hwm=None) -> LoadContext:
     return LoadContext(
         global_ctx=GlobalContext({"id": "ent_1", "entity_name": "E", "source_system": "S", "target_table_path": "/t",
-                                  "staging_table_path": "/s"}),
-        staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({"business_key_column": "id"}),
+                                  "staging_table_path": "/s",
+                                  "staging_table_schema": {"type": "struct", "fields": []}}),
+        staging_ctx=StagingContext({"stages": [{"nb_name": "A"}]}),
+        target_ctx=TargetContext({'kind': 'scd2', 'business_key_column': 'id', 'properties': {}}),
         runtime_ctx=RuntimeContext({"correlation_id": "c", "pipeline_name": "p", "application_name": "a"}),
         logging_ctx=LoggingContext({}),
         hwm_ctx=None if hwm is None else HWMContext(hwm),
@@ -197,8 +198,6 @@ def _ctx(hwm=None) -> LoadContext:
 
 def _produce(staged, hwm=None) -> StagingTransformer:
     transformer = StagingTransformer()
-    transformer._ctx_manager = MagicMock()
-    transformer._ctx_manager.global_ctx.staging_table_schema = {"type": "struct", "fields": []}
     with patch(f"{_MODULE}.NotebookExecutor"), \
          patch(f"{_MODULE}.validate_and_merge_staging_tables"), \
          patch(f"{_MODULE}.execute_staging_phases", return_value=(["/s__A"], 1, 1)), \
@@ -262,3 +261,29 @@ def test_a_watermark_column_two_staged_columns_share_but_for_case_is_refused():
 def test_a_watermark_column_the_staged_rows_lack_is_named(spark):
     with pytest.raises(ValueError, match="hwm_column_name 'modified_at'.*staged"):
         _produce(spark.createDataFrame([(1,)], "id int"), {"hwm_column_name": "modified_at"})
+
+
+# F252: the target's column holding hwm_column_name's values, named by the context.
+
+def test_the_target_column_defaults_to_the_hwm_column():
+    hwm = HWMContext({"hwm_column_name": "modified_at"})
+    hwm.validate()
+    assert hwm.target_hwm_column == "modified_at"
+
+
+@pytest.mark.parametrize(("given", "expected"), [("changed_at", "changed_at"), (None, None)])
+def test_the_target_column_is_taken_as_given_and_null_says_the_target_lacks_it(given, expected):
+    hwm = HWMContext({"hwm_column_name": "modified_at", "target_hwm_column": given})
+    hwm.validate()
+    assert hwm.target_hwm_column == expected
+
+
+@pytest.mark.parametrize("bad", ["", "  ", 3, ["modified_at"]])
+def test_a_target_column_that_is_no_name_is_refused(bad):
+    with pytest.raises(ValueError, match="target_hwm_column must be"):
+        HWMContext({"hwm_column_name": "modified_at", "target_hwm_column": bad}).validate()
+
+
+def test_the_staging_notebooks_get_the_two_keys_they_always_had():
+    hwm = HWMContext({"hwm_column_name": "modified_at", "hwm_value": "v", "target_hwm_column": "c"})
+    assert hwm.to_dict() == {"hwm_column_name": "modified_at", "hwm_value": "v"}

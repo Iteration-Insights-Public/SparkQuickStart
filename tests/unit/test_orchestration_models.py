@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from spark_quick_start.orchestration.context_migration import migrate_scd_context
 from spark_quick_start.orchestration.models import (
     Constants,
     ErrorDetails,
@@ -23,8 +24,8 @@ from spark_quick_start.orchestration.models import (
     LoggingContext,
     PlatformContext,
     RuntimeContext,
-    SCDContext,
     StagingContext,
+    TargetContext,
 )
 
 _FLAG_KEYS = ("current_flag_value", "inactive_flag_value", "deleted_flag_value",
@@ -335,31 +336,35 @@ class TestStagingContext:
 # ============================================================================
 
 
-class TestSCDContext:
+class TestTargetContext:
     def test_missing_business_key_raises(self):
         with pytest.raises(ValueError, match="business_key_column"):
-            SCDContext({"business_key_column": ""})
+            TargetContext({'kind': 'scd2', 'business_key_column': '', 'properties': {}})
 
     def test_blank_business_key_raises(self):
         with pytest.raises(ValueError, match="business_key_column"):
-            SCDContext({"business_key_column": "  "})
+            TargetContext({'kind': 'scd2', 'business_key_column': '  ', 'properties': {}})
 
     def test_defaults_from_constants(self):
-        ctx = SCDContext({"business_key_column": "id"})
+        ctx = TargetContext({'kind': 'scd2', 'business_key_column': 'id', 'properties': {}})
         assert ctx.source_system_column == Constants.COL_SOURCE_SYSTEM
 
     def test_load_type_default(self):
-        ctx = SCDContext({"business_key_column": "id"})
+        ctx = TargetContext({'kind': 'scd2', 'business_key_column': 'id', 'properties': {}})
         assert ctx.load_type == "Incremental"
 
-    def test_scd_type_default(self):
-        ctx = SCDContext({"business_key_column": "id"})
-        assert ctx.scd_type == "scd2"
+    def test_kind_is_the_only_public_name_of_the_kind(self):
+        """F259: `scd_type` is private, `_kind`; one public name for one value."""
+        ctx = TargetContext({'kind': 'scd2', 'business_key_column': 'id', 'properties': {}})
+        assert ctx.kind == "scd2"
+        assert not hasattr(ctx, "scd_type")
+        assert not [m for m in ("require_scd_style", "require_scd_type", "require_data_vault_style")
+                    if hasattr(ctx, m)]
 
     # ---- default_max_timestamp (F106): the close-out sentinel, an instant in UTC ----
 
     def test_default_max_timestamp_default_is_read_as_utc(self):
-        ctx = SCDContext({"business_key_column": "id"})
+        ctx = TargetContext({'kind': 'scd2', 'business_key_column': 'id', 'properties': {}})
         ctx.validate()
         assert ctx.default_max_timestamp_utc == datetime(2999, 12, 31, 23, 59, 59, 999999, tzinfo=UTC)
 
@@ -371,53 +376,57 @@ class TestSCDContext:
         ("2500-01-01T02:00:00+02:00", datetime(2500, 1, 1, tzinfo=UTC)),
     ])
     def test_default_max_timestamp_naive_is_utc(self, raw, expected):
-        ctx = SCDContext({"business_key_column": "id", "default_max_timestamp": raw})
+        ctx = TargetContext(migrate_scd_context({"business_key_column": "id", "default_max_timestamp": raw}))
         ctx.validate()
         assert ctx.default_max_timestamp_utc == expected
 
     @pytest.mark.parametrize("raw", ["2999-12-31", "never", "", 99991231, None])
     def test_an_unreadable_default_max_timestamp_is_refused(self, raw):
-        ctx = SCDContext({"business_key_column": "id", "default_max_timestamp": raw})
+        ctx = TargetContext(migrate_scd_context({"business_key_column": "id", "default_max_timestamp": raw}))
         if raw is None:  # `null` is "not given" in this class (F156)
             ctx.validate()
             return
-        with pytest.raises(ValueError, match="scd_context.default_max_timestamp"):
+        with pytest.raises(ValueError, match="target_context.properties.default_max_timestamp"):
             ctx.validate()
 
     # ---- the written flag vocabularies (F106) ----
 
     def test_flag_value_defaults(self):
-        ctx = SCDContext({"business_key_column": "id"})
+        ctx = TargetContext({'kind': 'scd2', 'business_key_column': 'id', 'properties': {}})
         assert (ctx.current_flag_value, ctx.inactive_flag_value) == ("Y", "N")
         assert (ctx.deleted_flag_value, ctx.not_deleted_flag_value) == ("Y", "N")
         assert ctx.source_deleted_flag_value == "Y"
         ctx.validate()
 
     def test_the_source_value_follows_the_resolved_deleted_value_unless_given(self):
-        assert SCDContext({"business_key_column": "id", "deleted_flag_value": "D"}).source_deleted_flag_value == "D"
-        both = SCDContext({"business_key_column": "id", "deleted_flag_value": "D",
-                           "source_deleted_flag_value": "X"})
+        assert TargetContext({'kind': 'scd2',
+                           'business_key_column': 'id',
+                           'properties': {'deleted_flag_value': 'D'}}).source_deleted_flag_value == "D"
+        both = TargetContext({'kind': 'scd2',
+                           'business_key_column': 'id',
+                           'properties': {'deleted_flag_value': 'D',
+                                          'source_deleted_flag_value': 'X'}})
         assert (both.deleted_flag_value, both.source_deleted_flag_value) == ("D", "X")
 
     @pytest.mark.parametrize("key", _FLAG_KEYS)
     def test_a_null_flag_value_is_not_given(self, key):
-        ctx = SCDContext({"business_key_column": "id", key: None})
+        ctx = TargetContext(migrate_scd_context({"business_key_column": "id", key: None}))
         ctx.validate()
         assert getattr(ctx, key) in {"Y", "N"}
 
     @pytest.mark.parametrize("key", _FLAG_KEYS)
     @pytest.mark.parametrize("value", ["", 1, True, ["Y"]])
     def test_a_flag_value_that_is_not_a_non_empty_string_is_refused(self, key, value):
-        ctx = SCDContext({"business_key_column": "id", key: value})
-        with pytest.raises(ValueError, match=f"scd_context.{key}") as excinfo:
+        ctx = TargetContext(migrate_scd_context({"business_key_column": "id", key: value}))
+        with pytest.raises(ValueError, match=f"target_context.properties.{key}") as excinfo:
             ctx.validate()
         assert "non-empty string" in str(excinfo.value)
 
     @pytest.mark.parametrize("key", _FLAG_KEYS)
     @pytest.mark.parametrize("value", ["a'b", "a\\b", "a`b", "a$b", "a\nb", "a\x7fb", "a\x00b"])
     def test_a_flag_value_that_could_break_the_merge_sql_is_refused(self, key, value):
-        ctx = SCDContext({"business_key_column": "id", key: value})
-        with pytest.raises(ValueError, match=f"scd_context.{key}") as excinfo:
+        ctx = TargetContext(migrate_scd_context({"business_key_column": "id", key: value}))
+        with pytest.raises(ValueError, match=f"target_context.properties.{key}") as excinfo:
             ctx.validate()
         assert repr(value) in str(excinfo.value)
 
@@ -426,23 +435,28 @@ class TestSCDContext:
                                       {"inactive_flag_value": "Y"}])        # the current default
     def test_a_current_flag_that_equals_the_inactive_flag_is_refused(self, data):
         with pytest.raises(ValueError, match="current_flag_value.*inactive_flag_value"):
-            SCDContext({"business_key_column": "id", **data}).validate()
+            TargetContext(migrate_scd_context({"business_key_column": "id", **data})).validate()
 
     @pytest.mark.parametrize("data", [{"deleted_flag_value": "1", "not_deleted_flag_value": "1"},
                                       {"deleted_flag_value": "N"},
                                       {"not_deleted_flag_value": "Y"}])
     def test_a_deleted_flag_that_equals_the_not_deleted_flag_is_refused(self, data):
         with pytest.raises(ValueError, match="deleted_flag_value.*not_deleted_flag_value"):
-            SCDContext({"business_key_column": "id", **data}).validate()
+            TargetContext(migrate_scd_context({"business_key_column": "id", **data})).validate()
 
     def test_a_custom_vocabulary_validates(self):
-        SCDContext({"business_key_column": "id", "current_flag_value": "1", "inactive_flag_value": "0",
-                    "deleted_flag_value": "D", "not_deleted_flag_value": "A",
-                    "source_deleted_flag_value": "X"}).validate()
+        TargetContext({'kind': 'scd2',
+                    'business_key_column': 'id',
+                    'properties': {'current_flag_value': '1',
+                                   'inactive_flag_value': '0',
+                                   'deleted_flag_value': 'D',
+                                   'not_deleted_flag_value': 'A',
+                                   'source_deleted_flag_value': 'X'}}).validate()
 
     def test_the_source_value_is_allowed_under_a_data_vault_style(self):
-        SCDContext({"business_key_column": "id", "scd_type": "dv_satellite",
-                    "source_deleted_flag_value": "D"}).validate()
+        TargetContext({'kind': 'dv_satellite',
+                    'business_key_column': 'id',
+                    'properties': {'source_deleted_flag_value': 'D'}}).validate()
 
     # ---- hash_separator applies to every style (F106) ----
 
@@ -450,27 +464,31 @@ class TestSCDContext:
     @pytest.mark.parametrize("value", ["", "a'b", "a\\b", "a`b", "a$b", "a\nb", "a\x7fb", 7])
     def test_an_unusable_hash_separator_is_refused_under_every_style(self, style, value):
         data = {"business_key_column": "id", "scd_type": style, "hash_separator": value}
-        with pytest.raises(ValueError, match="scd_context.hash_separator"):
-            SCDContext(data).validate()
+        with pytest.raises(ValueError, match="target_context.properties.hash_separator"):
+            TargetContext(migrate_scd_context(data)).validate()
 
     @pytest.mark.parametrize("style, expected", [("scd2", "~"), ("scd1", "~"), ("dv_hub", "||")])
     def test_the_hash_separator_defaults_by_style_and_validates(self, style, expected):
-        ctx = SCDContext({"business_key_column": "id", "scd_type": style})
+        ctx = TargetContext(migrate_scd_context({"business_key_column": "id", "scd_type": style}))
         ctx.validate()
         assert ctx.hash_separator == expected
 
     @pytest.mark.parametrize("value", ["|", "::", "\u241f"])
     def test_a_usable_hash_separator_validates_under_an_scd_style(self, value):
-        SCDContext({"business_key_column": "id", "hash_separator": value}).validate()
+        TargetContext(migrate_scd_context({"business_key_column": "id", "hash_separator": value})).validate()
 
     def test_the_business_key_may_be_the_row_key(self):
         """F148 — case 1: the staged key is the target's row key under one name."""
-        SCDContext({"business_key_column": "scdRowKey", "row_key_column": "scdRowKey"}).validate()
-        SCDContext({"business_key_column": "scdRowKey"}).validate()  # the default row key
+        TargetContext({'kind': 'scd2',
+                    'business_key_column': 'scdRowKey',
+                    'properties': {'row_key_column': 'scdRowKey'}}).validate()
+        TargetContext({'kind': 'scd2', 'business_key_column': 'scdRowKey', 'properties': {}}).validate()  # the default row key
 
     def test_a_business_key_that_is_the_row_key_refuses_row_hashing(self):
         """F148 — the key passes through as staged, so hashing would silently do nothing."""
-        ctx = SCDContext({"business_key_column": "scdRowKey", "scd_row_hashing": True})
+        ctx = TargetContext({'kind': 'scd2',
+                          'business_key_column': 'scdRowKey',
+                          'properties': {'scd_row_hashing': True}})
         with pytest.raises(ValueError, match="scd_row_hashing.*no effect"):
             ctx.validate()
 
@@ -478,24 +496,28 @@ class TestSCDContext:
     def test_a_row_key_spelt_as_the_business_key_but_for_case_is_refused(self, hashing):
         """F148 review — under Spark's default case-insensitive resolution it is the key itself,
         rewritten (or hashed) before the target is matched on it."""
-        ctx = SCDContext({"business_key_column": "scdRowKey", "row_key_column": "ScdRowKey",
-                          "scd_row_hashing": hashing})
+        ctx = TargetContext(migrate_scd_context({"business_key_column": "scdRowKey", "row_key_column": "ScdRowKey",
+                          "scd_row_hashing": hashing}))
         with pytest.raises(ValueError, match="only by case"):
             ctx.validate()
 
     def test_row_hashing_with_a_separate_row_key_is_valid(self):
-        SCDContext({"business_key_column": "id", "scd_row_hashing": True}).validate()
+        TargetContext({'kind': 'scd2',
+                    'business_key_column': 'id',
+                    'properties': {'scd_row_hashing': True}}).validate()
 
     @pytest.mark.parametrize("field", ["hash_column", "version_column", "current_flag_column",
                                        "deleted_flag_column", "effective_from_column",
                                        "effective_to_column", "correlation_id_column"])
     def test_any_other_meta_column_named_as_the_business_key_is_refused(self, field):
-        ctx = SCDContext({"business_key_column": "k", field: "k"})
+        ctx = TargetContext(migrate_scd_context({"business_key_column": "k", field: "k"}))
         with pytest.raises(ValueError, match=f"{field}='k'"):
             ctx.validate()
 
     def test_a_row_key_named_as_the_source_system_column_is_refused(self):
-        ctx = SCDContext({"business_key_column": "id", "row_key_column": "scdSourceSystem"})
+        ctx = TargetContext({'kind': 'scd2',
+                          'business_key_column': 'id',
+                          'properties': {'row_key_column': 'scdSourceSystem'}})
         with pytest.raises(ValueError, match="row_key_column='scdSourceSystem'"):
             ctx.validate()
 
@@ -723,7 +745,9 @@ class TestContextsCopyAndCompare:
         global_ctx = GlobalContext({"id": "e1", "entity_name": "E", "source_system": "S",
                                     "target_table_path": "/t", "staging_table_path": "/s"})
         return LoadContext(
-            global_ctx=global_ctx, staging_ctx=StagingContext({}), scd_ctx=SCDContext({"business_key_column": "k"}),
+            global_ctx=global_ctx, staging_ctx=StagingContext({}), target_ctx=TargetContext({'kind': 'scd2',
+                                                                                       'business_key_column': 'k',
+                                                                                       'properties': {}}),
             runtime_ctx=RuntimeContext({}), logging_ctx=LoggingContext({}),
             extensions_ctx=ExtensionsContext({"acme.q": {"n": [1, 2]}}),
             platform_ctx=PlatformContext("/s", "/e"),

@@ -20,7 +20,7 @@ The steps are the same on every platform.
    `workspace_id` and `lakehouse_id`), and `source_identifier` is the table name or path. `filters` keeps the rows you
    want; `transformations` adds columns, each able to use the ones before it; `selection` is
    the output, in order, where an entry with only `name` selects a column already there. The
-   output needs the business key, `scd_context.business_key_column`; the SCD columns are the
+   output needs the business key, `target_context.business_key_column`; the SCD columns are the
    load's. The expression language is on the [DQD definition](../reference/dqd-definition.md)
    page.
 
@@ -47,7 +47,7 @@ The steps are the same on every platform.
          {"name": "birth_date", "expression": {"cast": {"expression": {"column": "DOB"}, "data_type": "date"}}}
        ]
      },
-     "scd_context": {"business_key_column": "customer_id"},
+     "target_context": {"kind": "scd2", "business_key_column": "customer_id", "properties": {}},
      "runtime_context": {"correlation_id": "dqd-load-1", "pipeline_name": "customer", "application_name": "crm"},
      "logging_context": {"logging_level": "INFO", "log_file_name": "customer_load", "log_file_dir": "/lake/logs"}
    }

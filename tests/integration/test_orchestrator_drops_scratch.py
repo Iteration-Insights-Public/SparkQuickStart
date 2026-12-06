@@ -82,9 +82,9 @@ def _run(*steps, adapter=None, strategy="delta", serverless=False, source=None, 
         ctx.global_ctx.target_table_path = "/tmp/target"
         ctx.global_ctx.staging_table_path = "/stg/E"
         ctx.global_ctx.id = "ent_1"
-        ctx.scd_ctx.business_key_column = "id"
-        ctx.scd_ctx.deleted_flag_column = "scdDeletedFlag"
-        ctx.scd_ctx.source_system_from_source = False
+        ctx.target_ctx.business_key_column = "id"
+        ctx.target_ctx.deleted_flag_column = "scdDeletedFlag"
+        ctx.target_ctx.source_system_from_source = False
         ctx.hwm_ctx = None
         ctx.dqd_ctx = dqd_ctx
         ctx_mgr.return_value = ctx

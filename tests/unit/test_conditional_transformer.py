@@ -7,16 +7,18 @@ import pytest
 from _frames import only_partition_probe
 
 from spark_quick_start.adapters.platform_adapter import MockPlatformAdapter
+from spark_quick_start.orchestration.context_migration import migrate_scd_context
 from spark_quick_start.orchestration.models import (
     GlobalContext,
     LoggingContext,
     RuntimeContext,
-    SCDContext,
     StagingContext,
+    TargetContext,
 )
 from spark_quick_start.orchestration.transformers.base import LoadContext, ProcessTransformer
 from spark_quick_start.orchestration.transformers.conditional import ConditionalTransformer
 from spark_quick_start.orchestration.transformers.state import PipelineState
+from spark_quick_start.orchestration.transformers.steps import StepServices, inject_services
 
 
 def _ctx(load_type: str = "Full") -> LoadContext:
@@ -27,7 +29,7 @@ def _ctx(load_type: str = "Full") -> LoadContext:
             "target_table_path": "/tmp/t", "staging_table_path": "/tmp/s",
         }),
         staging_ctx=StagingContext({}),
-        scd_ctx=SCDContext({"business_key_column": "id", "scd_type": "scd2", "load_type": load_type}),
+        target_ctx=TargetContext(migrate_scd_context({"business_key_column": "id", "scd_type": "scd2", "load_type": load_type})),
         runtime_ctx=RuntimeContext({"correlation_id": "c", "pipeline_name": "p", "application_name": "a"}),
         logging_ctx=LoggingContext({}),
     )
@@ -152,7 +154,7 @@ def test_predicate_skips_on_full_load_type():
     state = _state()
 
     ct = ConditionalTransformer(
-        predicate=lambda ctx: ctx.scd_ctx.load_type == "Incremental",
+        predicate=lambda ctx: ctx.target_ctx.load_type == "Incremental",
         transformer=inner,
     )
     ct._spark = ct._adapter = ct._logger = None
@@ -167,7 +169,7 @@ def test_predicate_runs_on_incremental_load_type():
     inner.return_value = _state()
 
     ct = ConditionalTransformer(
-        predicate=lambda ctx: ctx.scd_ctx.load_type == "Incremental",
+        predicate=lambda ctx: ctx.target_ctx.load_type == "Incremental",
         transformer=inner,
     )
     ct._spark = ct._adapter = ct._logger = None
@@ -178,49 +180,22 @@ def test_predicate_runs_on_incremental_load_type():
 
 # ── services forwarded ────────────────────────────────────────────────────────
 
-def test_services_forwarded_to_inner_when_predicate_true():
+def _services(spark=None, adapter=None, logger=None, collector=None, index=0):
+    return StepServices(spark=spark, adapter=adapter, logger=logger, metrics_collector=collector,
+                        stage_index=index)
+
+
+@pytest.mark.parametrize("predicate", [True, False])
+def test_inject_services_reaches_the_inner_step_whatever_the_predicate(predicate):
+    """F247: the wrapper no longer forwards; the one injector gives the inner step its services
+    before the run, so a step the predicate skips has them too."""
     inner = _inner()
-    inner.return_value = _state()
-    spark = MagicMock()
-    adapter = MockPlatformAdapter()
-    logger = MagicMock()
-
-    ct = ConditionalTransformer(predicate=True, transformer=inner)
-    ct._spark = spark
-    ct._adapter = adapter
-    ct._logger = logger
-    ct(_state(), _ctx())
-
-    assert inner._spark is spark
-    assert inner._adapter is adapter
-    assert inner._logger is logger
-
-
-def test_services_forwarded_to_inner_even_when_predicate_false():
-    inner = _inner()
-    spark = MagicMock()
-
-    ct = ConditionalTransformer(predicate=False, transformer=inner)
-    ct._spark = spark
-    ct._adapter = ct._logger = None
-    ct(_state(), _ctx())
-
-    assert inner._spark is spark
-
-
-def test_metrics_collector_forwarded_to_inner_when_predicate_true():
-    from spark_quick_start.orchestration.metrics import StageMetricsCollector
-
-    inner = _inner()
-    inner.return_value = _state()
-    collector = StageMetricsCollector()
-
-    ct = ConditionalTransformer(predicate=True, transformer=inner)
-    ct._spark = ct._adapter = ct._logger = None
-    ct._metrics_collector = collector
-    ct(_state(), _ctx())
-
-    assert inner._metrics_collector is collector
+    spark, adapter, logger, collector = MagicMock(), MockPlatformAdapter(), MagicMock(), MagicMock()
+    ct = ConditionalTransformer(predicate=predicate, transformer=inner)
+    inject_services(ct, _services(spark, adapter, logger, collector, 3))
+    assert (inner._spark, inner._adapter, inner._logger, inner._metrics_collector, inner._stage_index) == (
+        spark, adapter, logger, collector, 3)
+    assert ct._logger is logger
 
 
 # ── error cases ───────────────────────────────────────────────────────────────
@@ -315,34 +290,6 @@ def test_add_if_without_label():
     assert ct._label is None
 
 
-# ── _unwrap for SCD metric harvesting ────────────────────────────────────────
-
-def test_unwrap_finds_wrapped_scd_transformer():
-    from spark_quick_start.orchestration.transformers.conditional import ConditionalTransformer
-    from spark_quick_start.orchestration.transformers.native_scd import NativeSCDMergeTransformer
-
-    scd = NativeSCDMergeTransformer()
-    wrapper = ConditionalTransformer(predicate=True, transformer=scd)
-
-    def _unwrap(t):
-        return t._transformer if isinstance(t, ConditionalTransformer) else t
-
-    assert _unwrap(wrapper) is scd
-    assert _unwrap(scd) is scd
-
-
-def test_unwrap_non_conditional_is_identity():
-    from spark_quick_start.orchestration.transformers.conditional import ConditionalTransformer
-    from spark_quick_start.orchestration.transformers.native_scd import NativeSCDMergeTransformer
-
-    scd = NativeSCDMergeTransformer()
-
-    def _unwrap(t):
-        return t._transformer if isinstance(t, ConditionalTransformer) else t
-
-    assert _unwrap(scd) is scd
-
-
 # ── Regression: no double before_run/after_run on the inner transformer ──────
 
 def test_predicate_true_does_not_double_run_or_double_record_metrics():
@@ -362,9 +309,8 @@ def test_predicate_true_does_not_double_run_or_double_record_metrics():
 
     inner = RealInner()
     ct = ConditionalTransformer(predicate=True, transformer=inner)
-    ct._spark = ct._adapter = ct._logger = None
     collector = StageMetricsCollector()
-    ct._metrics_collector = collector
+    inject_services(ct, _services(collector=collector))
 
     ct(PipelineState(df=frame, frames={}), _ctx())
 
@@ -415,8 +361,7 @@ def _collector_for(transformer):
     from spark_quick_start.orchestration.metrics import StageMetricsCollector
 
     collector = StageMetricsCollector()
-    transformer._spark = transformer._adapter = transformer._logger = None
-    transformer._metrics_collector = collector
+    inject_services(transformer, _services(collector=collector))
     return collector
 
 
