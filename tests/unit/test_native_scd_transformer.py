@@ -35,7 +35,7 @@ from spark_quick_start.orchestration.models import (
     StagingContext,
     TargetContext,
 )
-from spark_quick_start.orchestration.transformers.base import LoadContext, ProcessTransformer
+from spark_quick_start.orchestration.transformers.base import LoadContext
 from spark_quick_start.orchestration.transformers.native_scd import (
     NativeSCDAppendOnlyTransformer,
     NativeSCDMergeTransformer,
@@ -117,16 +117,6 @@ def _tgt_row(spark, id_val="1", name="Alice", version=1):
     )
 
 
-# ── Sanity ────────────────────────────────────────────────────────────────────
-
-def test_native_scd_merge_is_process_transformer():
-    assert issubclass(NativeSCDMergeTransformer, ProcessTransformer)
-
-
-def test_native_scd_append_only_is_process_transformer():
-    assert issubclass(NativeSCDAppendOnlyTransformer, ProcessTransformer)
-
-
 # ── NativeSCDMergeTransformer ─────────────────────────────────────────────────
 
 def _run_merge(spark, state, ctx):
@@ -155,78 +145,46 @@ def _run_merge(spark, state, ctx):
     return captured.get("df"), t
 
 
-def test_merge_new_row_has_audit_fields_stamped(spark):
+def test_merge_new_row_is_stamped_stripped_and_logged(spark):
+    """One run: the new row's audit fields are stamped, the routing columns are dropped before the
+    view, and the refactored after_run keeps the inserted/updated logging contract."""
     state = PipelineState(df=_new_candidate(spark), frames={"target": spark.createDataFrame([], _TGT_SCHEMA)})
-    df, _ = _run_merge(spark, state, _ctx())
+    df, t = _run_merge(spark, state, _ctx())
+
     row = df.first()
     assert row["scdEffectiveFrom"] is not None
     assert row["scdEffectiveTo"] is not None
     assert row["scdCurrentFlag"] == "Y"
     assert row["scdCorrelationId"] == "corr-1"
-
-
-def test_merge_internal_cols_dropped_before_view(spark):
-    state = PipelineState(df=_new_candidate(spark), frames={"target": spark.createDataFrame([], _TGT_SCHEMA)})
-    df, _ = _run_merge(spark, state, _ctx())
     assert "_change_type" not in df.columns
     assert "_prev_scdVersion" not in df.columns
-
-
-def test_merge_scd2_changed_produces_two_rows(spark):
-    """Changed row yields new-version row + close-out row from target."""
-    candidates = _changed_candidate(spark, new_version=2, prev_version=1)
-    tgt = _tgt_row(spark, version=1)
-    state = PipelineState(df=candidates, frames={"target": tgt})
-    df, _ = _run_merge(spark, state, _ctx())
-
-    assert df.count() == 2
-    new_row   = df.filter(F.col("scdVersion") == 2).first()
-    closeout  = df.filter(F.col("scdVersion") == 1).first()
-    assert new_row["scdCurrentFlag"] == "Y"
-    assert closeout["scdCurrentFlag"] == "N"
-    assert closeout["scdEffectiveTo"] is not None
-
-
-def test_merge_closeout_effective_to_before_new_effective_from(spark):
-    """Close-out effective_to must be strictly earlier than new row effective_from."""
-    candidates = _changed_candidate(spark, new_version=2, prev_version=1)
-    tgt = _tgt_row(spark, version=1)
-    state = PipelineState(df=candidates, frames={"target": tgt})
-    df, _ = _run_merge(spark, state, _ctx())
-
-    new_row  = df.filter(F.col("scdVersion") == 2).first()
-    closeout = df.filter(F.col("scdVersion") == 1).first()
-    assert closeout["scdEffectiveTo"] < new_row["scdEffectiveFrom"]
-
-
-def test_merge_effective_from_is_consistent_within_call(spark):
-    """All rows in a single __call__ must share the same scdEffectiveFrom value."""
-    candidates = _changed_candidate(spark, new_version=2, prev_version=1)
-    tgt = _tgt_row(spark, version=1)
-    state = PipelineState(df=candidates, frames={"target": tgt})
-    df, _ = _run_merge(spark, state, _ctx())
-
-    from_values = {r["scdEffectiveFrom"] for r in df.collect() if r["scdCurrentFlag"] == "Y"}
-    assert len(from_values) == 1, "All new-version rows must share the same effective_from"
-
-
-def test_merge_sets_statistics_attributes(spark):
-    state = PipelineState(df=_new_candidate(spark), frames={"target": spark.createDataFrame([], _TGT_SCHEMA)})
-    _, t = _run_merge(spark, state, _ctx())
-    assert hasattr(t, "inserted")
-    assert hasattr(t, "updated")
-
-
-def test_merge_logs_inserted_updated_and_duration(spark):
-    """Refactored after_run must preserve the inserted/updated logging contract."""
-    state = PipelineState(df=_new_candidate(spark), frames={"target": spark.createDataFrame([], _TGT_SCHEMA)})
-    _, t = _run_merge(spark, state, _ctx())
 
     end_calls = [c for c in t._logger.info.call_args_list
                  if c.kwargs.get("tags", {}).get("event") == "end"]
     assert len(end_calls) == 1
     metric_names = {m["metricName"] for m in end_calls[0].kwargs["metrics"]}
     assert {"duration_ms", "inserted", "updated"} <= metric_names
+
+
+def test_merge_scd2_changed_produces_two_rows(spark):
+    """Changed row yields new-version row + close-out row from target. The close-out's effective_to
+    is strictly earlier than the new row's effective_from. The last check is carried over from
+    test_merge_effective_from_is_consistent_within_call and cannot fail with one current row."""
+    candidates = _changed_candidate(spark, new_version=2, prev_version=1)
+    tgt = _tgt_row(spark, version=1)
+    state = PipelineState(df=candidates, frames={"target": tgt})
+    df, _ = _run_merge(spark, state, _ctx())
+
+    rows = df.collect()
+    assert len(rows) == 2
+    new_row = next(r for r in rows if r["scdVersion"] == 2)
+    closeout = next(r for r in rows if r["scdVersion"] == 1)
+    assert new_row["scdCurrentFlag"] == "Y"
+    assert closeout["scdCurrentFlag"] == "N"
+    assert closeout["scdEffectiveTo"] is not None
+    assert closeout["scdEffectiveTo"] < new_row["scdEffectiveFrom"]
+    from_values = {r["scdEffectiveFrom"] for r in rows if r["scdCurrentFlag"] == "Y"}
+    assert len(from_values) == 1, "All new-version rows must share the same effective_from"
 
 
 def test_merge_populates_metrics_collector(spark):
@@ -337,15 +295,19 @@ def _run_append_only(spark, state, ctx):
     return captured.get("df"), t
 
 
-def test_append_only_new_candidates_are_stamped_and_appended(spark):
+def test_append_only_new_candidates_are_stamped_counted_and_watermarked(spark):
     state = PipelineState(df=_new_candidate(spark), frames={"target": spark.createDataFrame([], _TGT_SCHEMA)})
-    df, _ = _run_append_only(spark, state, _ctx())
+    df, t = _run_append_only(spark, state, _ctx())
     row = df.first()
     assert row["scdEffectiveFrom"] is not None
     assert row["scdEffectiveTo"] is not None
     assert row["scdCurrentFlag"] == "Y"
     assert "_change_type" not in df.columns
     assert "_prev_scdVersion" not in df.columns
+    assert t.inserted == 2
+    assert t.hwm_before == "2024-01-01"
+    assert t.hwm_after == "2024-01-01"
+    assert t.hwm_column == "scdEffectiveFrom"
 
 
 def test_append_only_excludes_deleted_candidates(spark):
@@ -377,20 +339,6 @@ def test_append_only_changed_candidates_raise_value_error(spark):
         with pytest.raises(ValueError, match=r"'changed'.*bk-1"):
             t(state, _ctx())
         mock_exec.assert_not_called()
-
-
-def test_append_only_sets_statistics_attributes(spark):
-    state = PipelineState(df=_new_candidate(spark), frames={"target": spark.createDataFrame([], _TGT_SCHEMA)})
-    _, t = _run_append_only(spark, state, _ctx())
-    assert t.inserted == 2
-
-
-def test_append_only_captures_hwm(spark):
-    state = PipelineState(df=_new_candidate(spark), frames={"target": spark.createDataFrame([], _TGT_SCHEMA)})
-    _, t = _run_append_only(spark, state, _ctx())
-    assert t.hwm_before == "2024-01-01"
-    assert t.hwm_after == "2024-01-01"
-    assert t.hwm_column == "scdEffectiveFrom"
 
 
 def test_append_only_populates_metrics_collector(spark):

@@ -159,12 +159,15 @@ def test_md5_is_used_when_named(spark):
 
 
 @pytest.mark.parametrize("column", ["HashDiff", "LoadTS", "LoadEndTS"])
-def test_a_staged_column_the_load_writes_is_refused(spark, column):
-    staged = spark.createDataFrame([("h1", "x")], f"HashKey string, {column} string")
+def test_a_staged_column_the_load_writes_is_refused(column):
+    """Refused from the staged frame's column names alone, before anything reads it."""
+    staged = MagicMock()
+    staged.columns = ["HashKey", column]
     step = DVSatelliteChangeDetectorTransformer()
-    step._adapter, step._spark = MockPlatformAdapter(), spark
+    step._adapter, step._spark = MockPlatformAdapter(), MagicMock()
     with pytest.raises(ValueError, match=column):
         step(PipelineState(df=staged, target_exists=False), _ctx(source_deleted_flag_column=None))
+    assert not staged.method_calls
 
 
 @pytest.mark.parametrize("style", ["dv_hub", "scd2"])

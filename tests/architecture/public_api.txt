@@ -17,6 +17,7 @@ spark_quick_start.ColumnNamingPolicy.version_column annotation str
 spark_quick_start.adapters.DatabricksAdapter bases (spark_quick_start.adapters.PlatformAdapter)
 spark_quick_start.adapters.DatabricksAdapter class()
 spark_quick_start.adapters.DatabricksAdapter.add_delta_columns method(self, spark: 'SparkSession', identifier: 'str', fields: 'Sequence[StructField]') -> 'None'
+spark_quick_start.adapters.DatabricksAdapter.check_table_reference method(self, identifier: 'str') -> 'None'
 spark_quick_start.adapters.DatabricksAdapter.delete_path method(self, path: 'str') -> 'None'
 spark_quick_start.adapters.DatabricksAdapter.delta_table_exists method(self, spark: 'SparkSession', identifier: 'str') -> 'bool'
 spark_quick_start.adapters.DatabricksAdapter.drop_delta method(self, spark: 'SparkSession', identifier: 'str') -> 'None'
@@ -41,6 +42,7 @@ spark_quick_start.adapters.DatabricksAdapter.write_delta_overwrite method(self, 
 spark_quick_start.adapters.FabricAdapter bases (spark_quick_start.adapters.PlatformAdapter)
 spark_quick_start.adapters.FabricAdapter class()
 spark_quick_start.adapters.FabricAdapter.add_delta_columns method(self, spark: 'SparkSession', identifier: 'str', fields: 'Sequence[StructField]') -> 'None'
+spark_quick_start.adapters.FabricAdapter.check_table_reference method(self, identifier: 'str') -> 'None'
 spark_quick_start.adapters.FabricAdapter.delete_path method(self, path: 'str') -> 'None'
 spark_quick_start.adapters.FabricAdapter.delta_table_exists method(self, spark: 'SparkSession', identifier: 'str') -> 'bool'
 spark_quick_start.adapters.FabricAdapter.drop_delta method(self, spark: 'SparkSession', identifier: 'str') -> 'None'
@@ -66,6 +68,7 @@ spark_quick_start.adapters.LocalAdapter bases (spark_quick_start.adapters.Platfo
 spark_quick_start.adapters.LocalAdapter class(base_path: 'str' = '', notebook_registry: 'dict[str, Callable[[dict[str, Any]], str]] | None' = None, current_notebook_name: 'str | None' = None, notebooks_dir: 'str | None' = None, *, secrets: 'Mapping[tuple[str, str], str] | None' = None) -> 'None'
 spark_quick_start.adapters.LocalAdapter.add_delta_columns method(self, spark: 'SparkSession', identifier: 'str', fields: 'Sequence[StructField]') -> 'None'
 spark_quick_start.adapters.LocalAdapter.base_path instance attribute
+spark_quick_start.adapters.LocalAdapter.check_table_reference method(self, identifier: 'str') -> 'None'
 spark_quick_start.adapters.LocalAdapter.delete_path method(self, path: 'str') -> 'None'
 spark_quick_start.adapters.LocalAdapter.delta_table_exists method(self, spark: 'SparkSession', identifier: 'str') -> 'bool'
 spark_quick_start.adapters.LocalAdapter.drop_delta method(self, spark: 'SparkSession', identifier: 'str') -> 'None'
@@ -91,6 +94,8 @@ spark_quick_start.adapters.MockPlatformAdapter bases (spark_quick_start.adapters
 spark_quick_start.adapters.MockPlatformAdapter class(notebook_results: 'dict[str, str] | None' = None, current_nb_name: 'str | None' = 'TestNotebook', raise_on_delete: 'bool' = False, delta_read_result: 'Any | None' = None, existing_tables: 'set | None' = None, non_empty_paths: 'set[str] | None' = None, table_properties: 'dict[str, dict[str, str]] | None' = None, *, secrets: 'Mapping[tuple[str, str], str] | None' = None) -> 'None'
 spark_quick_start.adapters.MockPlatformAdapter.add_delta_columns method(self, spark: 'SparkSession', identifier: 'str', fields: 'Sequence[StructField]') -> 'None'
 spark_quick_start.adapters.MockPlatformAdapter.add_delta_columns_calls instance attribute
+spark_quick_start.adapters.MockPlatformAdapter.check_table_reference method(self, identifier: 'str') -> 'None'
+spark_quick_start.adapters.MockPlatformAdapter.check_table_reference_calls instance attribute
 spark_quick_start.adapters.MockPlatformAdapter.delete_path method(self, path: 'str') -> 'None'
 spark_quick_start.adapters.MockPlatformAdapter.deleted_paths instance attribute
 spark_quick_start.adapters.MockPlatformAdapter.delta_table_exists method(self, spark: 'SparkSession', identifier: 'str') -> 'bool'
@@ -132,6 +137,7 @@ spark_quick_start.adapters.PlatformAdapter abstract (delete_path, get_current_no
 spark_quick_start.adapters.PlatformAdapter bases (abc.ABC)
 spark_quick_start.adapters.PlatformAdapter class()
 spark_quick_start.adapters.PlatformAdapter.add_delta_columns method(self, spark: 'SparkSession', identifier: 'str', fields: 'Sequence[StructField]') -> 'None'
+spark_quick_start.adapters.PlatformAdapter.check_table_reference method(self, identifier: 'str') -> 'None'
 spark_quick_start.adapters.PlatformAdapter.delete_path method(self, path: 'str') -> 'None'
 spark_quick_start.adapters.PlatformAdapter.delta_table_exists method(self, spark: 'SparkSession', identifier: 'str') -> 'bool'
 spark_quick_start.adapters.PlatformAdapter.drop_delta method(self, spark: 'SparkSession', identifier: 'str') -> 'None'

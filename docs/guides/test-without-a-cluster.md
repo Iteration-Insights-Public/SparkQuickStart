@@ -11,10 +11,11 @@ platform; a staging notebook can be run as a file only if it is a Fabric noteboo
 
 - Java 17 is installed, and the `local` extra with `pytest`. The extra is `pyspark`,
   `delta-spark` and `nbformat`. The package ships `LocalAdapter`, and the extra installs its
-  packages alongside it, pinned to the same commit of the public repository:
+  packages alongside it, pinned to the same version of the public repository, its tag
+  `v<version>`:
 
   ```bash
-  pip install "spark_quick_start[local] @ git+https://github.com/Iteration-Insights-Public/SparkQuickStart@<commit>" pytest
+  pip install "spark_quick_start[local] @ git+https://github.com/Iteration-Insights-Public/SparkQuickStart@v<version>" pytest
   ```
 
   From a checkout of `main`, in its root, `pip install ".[local]" pytest` does the same for the

@@ -174,14 +174,26 @@ AZCOPY_ARGS=(--recursive --trusted-microsoft-suffixes=onelake.dfs.fabric.microso
 
 # Removed first, then copied: a copy keeps files the local folder no longer has, and a stale
 # _delta_log entry from an older, regenerated table would be read as the latest version.
+#
+# On Windows, Git Bash does not convert a /c/... argument that ends in a wildcard, so azcopy.exe
+# read it as C:\c\..., found nothing, and reported Completed with 0 files after the remove had
+# run. The source goes to azcopy as a Windows path, and the folder is checked after the copy.
+# The path comes from the builtin pwd -W (MSYS bash only; elsewhere it fails and the path is kept),
+# not from cygpath: the first cygpath on PATH can be another MSYS install's, such as Anaconda's,
+# which maps /c/... under its own root.
 upload() {
-  local source="$1" files_path="$2"
+  local source="$1" files_path="$2" native
+  native="$(cd "$source" && pwd -W 2> /dev/null)" || native="$source"
   if fab_exists "$LH_PATH/Files/$files_path"; then
     echo "removing Files/$files_path"
     azcopy remove "$ONELAKE/$files_path" "${AZCOPY_ARGS[@]}"
   fi
   echo "uploading $source to Files/$files_path"
-  azcopy copy "$source/*" "$ONELAKE/$files_path/" "${AZCOPY_ARGS[@]}"
+  azcopy copy "$native/*" "$ONELAKE/$files_path/" "${AZCOPY_ARGS[@]}"
+  if ! fab_exists "$LH_PATH/Files/$files_path"; then
+    echo "Files/$files_path is missing after the upload: azcopy copied nothing from $native" >&2
+    exit 1
+  fi
 }
 
 lower() { echo "$1" | tr '[:upper:]' '[:lower:]'; }

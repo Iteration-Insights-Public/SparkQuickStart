@@ -26,14 +26,8 @@ _T0 = datetime(2026, 10, 1, 8, 0, tzinfo=UTC)
 
 
 @pytest.fixture(autouse=True)
-def _require_working_delta(spark, tmp_path_factory):
-    """Skip unless this session can round-trip a Delta table; see test_dqd_load."""
-    pytest.importorskip("delta", reason="delta-spark not installed")
-    probe = str(tmp_path_factory.mktemp("delta_probe") / "t")
-    try:
-        spark.range(1).write.format("delta").mode("overwrite").save(probe)
-    except Exception as exc:  # pragma: no cover — environment-dependent
-        pytest.skip(f"Delta not usable in this Spark session: {type(exc).__name__}")
+def _require_working_delta(require_working_delta):
+    """Skip unless Delta works here; probed once per worker by `require_working_delta` in tests/conftest.py."""
 
 
 def _context(root, run, scd_type, **scd):

@@ -9,8 +9,8 @@ description: The commands that verify a change, and the policy governing ruff ig
 source .venv/bin/activate             # ALWAYS first — see the note below
 
 pytest tests/unit -m 'not spark' --no-cov  # inner loop — no engine, seconds
-pytest tests/unit -n 6 --dist loadfile                # coverage gate (fail_under=85)
-pytest tests/integration -n 6 --dist loadfile --no-cov # composition suite
+pytest tests/unit -n 6 --dist worksteal               # coverage gate (fail_under=85)
+pytest tests/integration -n 6 --dist worksteal --no-cov # composition suite
 pytest tests/architecture --no-cov    # boundary rules, serial; --no-cov because --cov=src is global
 pytest --no-cov                       # everything in one serial process — optional, see below
 docker compose up                     # the same three runs in a container, as CI
@@ -23,8 +23,11 @@ python scripts/check_mermaid.py       # static mermaid rules; --list names every
 ```
 
 - **The three gate runs are parallel (two of them) and split by suite.** Each xdist worker is its
-  own process with its own JVM and `SparkSession` (about 1.5 GB each); `--dist loadfile` keeps a
-  module on one worker, so a module-scoped fixture behaves as in a serial run. `-n 6` locally:
+  own process with its own JVM and `SparkSession` (about 1.5 GB each); `--dist worksteal` lets a
+  worker that runs out of tests take some a busy one has not started, so one long module no
+  longer sets the run time, and a module-scoped fixture runs once on each worker that ran part of
+  the module. Measured 2026-12-06 in the CI image (Tier 0, #79), three runs each against
+  `--dist loadfile`: unit 116 s to 98 s, integration 352 s to 334 s. `-n 6` locally:
   measured, 4 to 6 workers took the unit and integration suites from 219 s to 199 s on 12 cores,
   and more workers add JVMs for little gain. CI runs `-n auto`, which scales with the runner's
   CPUs (2 on the private `ubuntu-latest` today, more on a larger runner). Only the unit run
@@ -32,8 +35,8 @@ python scripts/check_mermaid.py       # static mermaid rules; --list names every
   (`.claude/rules/test-classification.md`). The architecture suite stays serial because its
   `ExampleCoverage` warning class, defined in a test module, cannot be unserialized by xdist.
   **Given up:** the former `pytest --no-cov -q` ran all three suites in one process, which caught an
-  assertion that passes only because another file had already been imported. Parallel runs by file
-  no longer exercise that across files. A serial `pytest --no-cov` remains available, and is the
+  assertion that passes only because another file had already been imported. Parallel runs no
+  longer exercise that across files. A serial `pytest --no-cov` remains available, and is the
   way to chase an order dependence.
 - **Run everything from `.venv`.** A bare `pytest` in an unactivated shell picks up
   whatever interpreter is on PATH — on a machine with Anaconda that is PySpark 4.1.1

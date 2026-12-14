@@ -21,28 +21,8 @@ from spark_quick_start.adapters.local_adapter import LocalAdapter
 
 
 @pytest.fixture(autouse=True)
-def _require_working_delta(spark, tmp_path_factory):
-    """Skip unless this session can actually round-trip a Delta table.
-
-    Deliberately a capability probe rather than an import check. Two separate
-    things can be missing: the delta-spark Python package, and the Scala JARs
-    it needs on the Spark classpath. Only the pair together makes a Delta write
-    work, and no import check sees either — which is why this probe writes a table.
-
-    Corrected 2026-09-26 (F30): this used to say conftest's heuristic reported a real
-    install as *usable* with no JARs. It did the opposite — it read every real
-    delta-spark 3.2.0 as a stub, because that package exposes no `__version__`, so the
-    Delta configuration was never applied and this probe skipped on every run. conftest
-    now supplies the JAR coordinate as well as the extension, and falls back to a
-    session without Delta if that cannot be satisfied, so this probe is what decides
-    whether Delta actually works here.
-    """
-    pytest.importorskip("delta", reason="delta-spark not installed")
-    probe = str(tmp_path_factory.mktemp("delta_probe") / "t")
-    try:
-        spark.range(1).write.format("delta").mode("overwrite").save(probe)
-    except Exception as exc:  # pragma: no cover — environment-dependent
-        pytest.skip(f"Delta not usable in this Spark session: {type(exc).__name__}")
+def _require_working_delta(require_working_delta):
+    """Skip unless Delta works here; probed once per worker by `require_working_delta` in tests/conftest.py."""
 
 
 def _materialize_via_adapter(spark, adapter, df, path):

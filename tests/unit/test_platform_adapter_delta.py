@@ -22,14 +22,9 @@ class TestIsUcName:
     def test_absolute_unix_path(self):
         assert _is_uc_name("/mnt/delta/entity") is False
 
-    def test_abfss_uri(self):
-        assert _is_uc_name("abfss://container@account.dfs.core.windows.net/path") is False
-
     def test_dbfs_uri(self):
+        """One slash: caught by the "dbfs:/" prefix, not by the `scheme://` rows below."""
         assert _is_uc_name("dbfs:/user/hive/warehouse/entity") is False
-
-    def test_s3_uri(self):
-        assert _is_uc_name("s3://bucket/prefix/entity") is False
 
     @pytest.mark.parametrize("scheme", [
         "hdfs", "abfs", "abfss", "wasb", "wasbs", "s3", "s3a", "s3n", "adl", "gs", "dbfs", "file",
@@ -47,9 +42,6 @@ class TestIsUcName:
 
     def test_unc_path(self):
         assert _is_uc_name("\\\\server\\share\\entity") is False
-
-    def test_three_part_uc_name(self):
-        assert _is_uc_name("catalog.schema.table") is True
 
     def test_three_part_uc_name_with_underscores(self):
         assert _is_uc_name("my_catalog.my_schema.my_table__NB_Stage") is True

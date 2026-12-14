@@ -19,7 +19,6 @@ from spark_quick_start.spark_logging import (
     # Core classes
     LogArtifacts,
     # Adapters
-    LogPersistenceAdapter,
     LogSession,
     NullPersistenceAdapter,
     # Helpers
@@ -62,68 +61,40 @@ def reset_global_session():
 # ===========================================================================
 
 class TestLevelFromAny:
-    def test_int_passthrough(self):
-        assert _level_from_any(20) == 20
-
-    def test_string_debug(self):
-        assert _level_from_any("debug") == logging.DEBUG
-
-    def test_string_info(self):
-        assert _level_from_any("INFO") == logging.INFO
-
-    def test_string_warning(self):
-        assert _level_from_any("WARNING") == logging.WARNING
-
-    def test_string_error(self):
-        assert _level_from_any("ERROR") == logging.ERROR
-
-    def test_string_critical(self):
-        assert _level_from_any("CRITICAL") == logging.CRITICAL
-
-    def test_invalid_string_falls_back_to_info(self):
-        # _level_from_any is lenient — unknown names fall back to logging.INFO
-        assert _level_from_any("NOSUCHLEVEL") == logging.INFO
-
-    def test_none_falls_back_to_info(self):
-        # None is not str/int — falls back to logging.INFO
-        assert _level_from_any(None) == logging.INFO
+    # Lenient: an unknown name, or a value that is neither str nor int, falls back to logging.INFO.
+    @pytest.mark.parametrize("value, level", [
+        (20, 20),
+        ("debug", logging.DEBUG),
+        ("INFO", logging.INFO),
+        ("WARNING", logging.WARNING),
+        ("ERROR", logging.ERROR),
+        ("CRITICAL", logging.CRITICAL),
+        ("NOSUCHLEVEL", logging.INFO),
+        (None, logging.INFO),
+    ])
+    def test_level_from_any(self, value, level):
+        assert _level_from_any(value) == level
 
 
 class TestPythonToSparkLevel:
-    def test_debug(self):
-        assert python_to_spark_level("DEBUG") == "DEBUG"
+    @pytest.mark.parametrize("level, spark_level", [
+        ("DEBUG", "DEBUG"),
+        (logging.DEBUG, "DEBUG"),
+        ("INFO", "INFO"),
+        ("WARNING", "WARN"),
+        (logging.WARNING, "WARN"),
+        ("ERROR", "ERROR"),
+        ("CRITICAL", "FATAL"),
+        (logging.CRITICAL, "FATAL"),
+        (logging.NOTSET, "ALL"),
+    ])
+    def test_maps_to_the_spark_level(self, level, spark_level):
+        assert python_to_spark_level(level) == spark_level
 
-    def test_debug_int(self):
-        assert python_to_spark_level(logging.DEBUG) == "DEBUG"
-
-    def test_info(self):
-        assert python_to_spark_level("INFO") == "INFO"
-
-    def test_warning_maps_to_warn(self):
-        assert python_to_spark_level("WARNING") == "WARN"
-
-    def test_warning_int_maps_to_warn(self):
-        assert python_to_spark_level(logging.WARNING) == "WARN"
-
-    def test_error(self):
-        assert python_to_spark_level("ERROR") == "ERROR"
-
-    def test_critical_maps_to_fatal(self):
-        assert python_to_spark_level("CRITICAL") == "FATAL"
-
-    def test_critical_int_maps_to_fatal(self):
-        assert python_to_spark_level(logging.CRITICAL) == "FATAL"
-
-    def test_notset_maps_to_all(self):
-        assert python_to_spark_level(logging.NOTSET) == "ALL"
-
-    def test_invalid_string_raises(self):
-        with pytest.raises(ValueError):
-            python_to_spark_level("NOSUCH")
-
-    def test_invalid_type_raises(self):
-        with pytest.raises(TypeError):
-            python_to_spark_level([])
+    @pytest.mark.parametrize("level, error", [("NOSUCH", ValueError), ([], TypeError)])
+    def test_an_invalid_level_raises(self, level, error):
+        with pytest.raises(error):
+            python_to_spark_level(level)
 
 
 # ===========================================================================
@@ -131,25 +102,14 @@ class TestPythonToSparkLevel:
 # ===========================================================================
 
 class TestNullPersistenceAdapter:
-    def test_mkdir_noop(self):
+    def test_every_operation_is_a_no_op(self):
+        """Smoke: none of the four raises; a no-op leaves nothing else to observe. Its base class is
+        pinned by public_api.txt (`bases (...LogPersistenceAdapter)`)."""
         a = NullPersistenceAdapter()
-        a.mkdir("/some/path")  # no exception, no side effect
-
-    def test_write_noop(self):
-        a = NullPersistenceAdapter()
+        a.mkdir("/some/path")
         a.write("/some/path", "content")
-
-    def test_copy_noop(self):
-        a = NullPersistenceAdapter()
         a.copy("/src", "/dst")
-
-    def test_notebook_exit_noop(self):
-        a = NullPersistenceAdapter()
         a.notebook_exit("value")
-
-    def test_is_subclass(self):
-        assert issubclass(NullPersistenceAdapter, LogPersistenceAdapter)
-
 
 class TestCapturingPersistenceAdapter:
     def test_mkdir_recorded(self):
@@ -806,30 +766,10 @@ class TestLogArtifacts:
 # Adapter ABC contract
 # ===========================================================================
 
-# TestAdapterContract's per-platform tests moved to
-# tests/unit/fabric/test_fabric_persistence_adapter.py and
-# tests/unit/databricks/test_databricks_persistence_adapter.py. The local case
-# lives in tests/unit/test_local_persistence_adapter.py::TestAdapterContractLocal
-# — not tests/unit/local/, since LocalFilePersistenceAdapter ships on every
-# platform (see that file's module docstring).
-
-class TestAdapterContract:
-    """Verify that the platform-neutral adapters implement the full interface."""
-
-    def test_null_has_required_methods(self):
-        a = NullPersistenceAdapter()
-        assert callable(a.mkdir)
-        assert callable(a.write)
-        assert callable(a.copy)
-        assert callable(a.notebook_exit)
-
-    def test_capturing_has_required_methods(self):
-        a = CapturingPersistenceAdapter()
-        assert callable(a.mkdir)
-        assert callable(a.write)
-        assert callable(a.copy)
-        assert callable(a.notebook_exit)
-
+# No contract test per adapter: constructing one proves it implements every abstract method, and the
+# tests that use each adapter construct it (Fabric's only construction is in tests/architecture,
+# test_the_logging_reference_matches_the_code). public_api.txt pins each adapter's bases and would
+# gain an `abstract (...)` line for a missing method.
 
 class TestLocalPersistenceNotebookName:
     """F1 — the `__session__` probe, now live code in the sanctioned file.

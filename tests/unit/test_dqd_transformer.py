@@ -307,6 +307,24 @@ _WATERMARK_COLUMNS = {
 }
 
 
+@pytest.fixture(scope="module")
+def watermark_frame(spark):
+    """Each column type's frame of `_WATERMARK_COLUMNS` and its max as a string, built on first use
+    and shared by that type's cases in both ANSI modes. One frame serves both modes: every value is
+    valid for its type, so the cast gives the same rows under either, and the watermark's own
+    `try_cast`, the thing under test, is built on each run."""
+    built = {}
+
+    def frame(sql_type):
+        if sql_type not in built:
+            df = spark.createDataFrame([(v,) for v in _WATERMARK_COLUMNS[sql_type]], "w string") \
+                .select(F.col("w").cast(sql_type).alias("w"))
+            built[sql_type] = (df, str(df.agg(F.max("w").cast("string")).collect()[0][0]))
+        return built[sql_type]
+
+    return frame
+
+
 @pytest.mark.parametrize("sql_type, value, kept", [
     ("date", "2026-09-01", 2),
     ("int", "1", 2), ("int", 1, 2), ("int", 1.0, 2),
@@ -314,15 +332,14 @@ _WATERMARK_COLUMNS = {
     ("decimal(10,2)", "1.00", 2), ("decimal(10,2)", 1.5, 2), ("decimal(10,2)", 1, 2),
     ("string", "a", 2),
 ])
-def test_a_watermark_of_each_column_type_filters_in_both_ansi_modes(spark, ansi, sql_type, value, kept):
+def test_a_watermark_of_each_column_type_filters_in_both_ansi_modes(spark, ansi, watermark_frame, sql_type, value,
+                                                                     kept):
     """A numeric `hwm_value` keeps its numeric meaning (`5.0` is 5 in an int column), as `F.lit` gave it (F165)."""
-    frame = spark.createDataFrame([(v,) for v in _WATERMARK_COLUMNS[sql_type]], "w string") \
-        .select(F.col("w").cast(sql_type).alias("w"))
+    frame, latest = watermark_frame(sql_type)
     definition = {"source_kind": "delta", "source_identifier": "t", "selection": [{"name": "customer_id", "expression": {"column": "w"}}]}
     transformer, out = _produce(spark, frame, _ctx(definition, {"hwm_column_name": "w", "hwm_value": value}))
     assert out.count() == kept
-    assert transformer.source_count == kept and transformer.hwm_after == str(
-        frame.agg(F.max("w").cast("string")).collect()[0][0])
+    assert transformer.source_count == kept and transformer.hwm_after == latest
 
 
 def test_an_epoch_number_is_a_watermark_for_a_timestamp_column(spark, ansi):
@@ -334,7 +351,9 @@ def test_an_epoch_number_is_a_watermark_for_a_timestamp_column(spark, ansi):
 
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
-def test_a_non_finite_watermark_is_refused(spark, customers, ansi, value):
+def test_a_non_finite_watermark_is_refused(spark, customers, value):
+    """Refused by the `isfinite` check, before anything `spark.sql.ansi.enabled` decides, so one
+    ANSI mode proves it."""
     definition = {"source_kind": "delta", "source_identifier": "t",
                   "selection": [{"name": "customer_id", "expression": {"column": "CUST_ID"}}]}
     with pytest.raises(ValueError, match=r"hwm_value .* cannot be read as the type of hwm_column_name 'CUST_ID': "

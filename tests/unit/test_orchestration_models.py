@@ -184,6 +184,17 @@ class TestExecutionResult:
 # ============================================================================
 
 
+@pytest.mark.parametrize("cls, payload", [
+    (GlobalContext, {"id": "ent_1", "entity_name": "Person", "source_system": "SRC",
+                     "target_table_path": "/tmp/target", "staging_table_path": "/tmp/stage"}),
+    (RuntimeContext, {"correlation_id": "corr-1", "pipeline_name": "PL_Test", "application_name": "EDW"}),
+    (LoggingContext, {"logging_level": "INFO", "log_file_name": "test_log", "log_file_dir": "/tmp/logs"}),
+], ids=["global", "runtime", "logging"])
+def test_required_fields_present(cls, payload):
+    """A context given only its required fields validates."""
+    cls(payload).validate()  # must not raise
+
+
 class TestGlobalContext:
     def _make(self, overrides=None):
         data = {
@@ -196,10 +207,6 @@ class TestGlobalContext:
         if overrides:
             data.update(overrides)
         return GlobalContext(data)
-
-    def test_required_fields_present(self):
-        ctx = self._make()
-        ctx.validate()  # must not raise
 
     def test_missing_entity_name_raises(self):
         ctx = self._make({"entity_name": ""})
@@ -528,14 +535,6 @@ class TestTargetContext:
 
 
 class TestRuntimeContext:
-    def test_required_fields_present(self):
-        ctx = RuntimeContext({
-            "correlation_id": "corr-1",
-            "pipeline_name": "PL_Test",
-            "application_name": "EDW",
-        })
-        ctx.validate()  # must not raise
-
     def test_missing_correlation_id_raises(self):
         ctx = RuntimeContext({"pipeline_name": "PL_Test", "application_name": "EDW"})
         with pytest.raises(ValueError, match="correlation_id"):
@@ -576,39 +575,22 @@ class TestRuntimeContext:
         ctx = RuntimeContext({"correlation_id": "c", "pipeline_name": "P", "application_name": "A"})
         assert not hasattr(ctx, key)
 
-    def test_parallel_execution_disabled_by_default(self):
-        ctx = RuntimeContext({"correlation_id": "c", "pipeline_name": "P", "application_name": "A"})
-        assert ctx.parallel_execution_enabled is False
-
-    def test_parallel_execution_enabled_from_int_1(self):
-        ctx = RuntimeContext({"correlation_id": "c", "pipeline_name": "P", "application_name": "A", "parallel_execution_enabled": 1})
-        assert ctx.parallel_execution_enabled is True
-
-    def test_parallel_execution_int_0_is_false(self):
-        ctx = RuntimeContext({"correlation_id": "c", "pipeline_name": "P", "application_name": "A", "parallel_execution_enabled": 0})
-        assert ctx.parallel_execution_enabled is False
-
-    def test_capture_row_counts_default_false(self):
-        ctx = RuntimeContext({"correlation_id": "c", "pipeline_name": "P", "application_name": "A"})
-        assert ctx.capture_row_counts is False
-
-    def test_capture_row_counts_true_from_payload(self):
-        ctx = RuntimeContext({
-            "correlation_id": "c", "pipeline_name": "P", "application_name": "A",
-            "capture_row_counts": True,
-        })
-        assert ctx.capture_row_counts is True
-
-    def test_capture_plans_default_false(self):
-        ctx = RuntimeContext({"correlation_id": "c", "pipeline_name": "P", "application_name": "A"})
-        assert ctx.capture_plans is False
-
-    def test_capture_plans_true_from_payload(self):
-        ctx = RuntimeContext({
-            "correlation_id": "c", "pipeline_name": "P", "application_name": "A",
-            "capture_plans": True,
-        })
-        assert ctx.capture_plans is True
+    # Each flag with its own inputs: parallel_execution_enabled reads `== 1`, the capture flags `bool()`.
+    # `None` means the key is absent.
+    @pytest.mark.parametrize("flag, given, expected", [
+        ("parallel_execution_enabled", None, False),
+        ("parallel_execution_enabled", 1, True),
+        ("parallel_execution_enabled", 0, False),
+        ("capture_row_counts", None, False),
+        ("capture_row_counts", True, True),
+        ("capture_plans", None, False),
+        ("capture_plans", True, True),
+    ])
+    def test_a_flag_is_false_unless_the_payload_sets_it(self, flag, given, expected):
+        data = {"correlation_id": "c", "pipeline_name": "P", "application_name": "A"}
+        if given is not None:
+            data[flag] = given
+        assert getattr(RuntimeContext(data), flag) is expected
 
 
 # ============================================================================
@@ -623,30 +605,16 @@ class TestLoggingContext:
             data.update(overrides)
         return LoggingContext(data)
 
-    def test_required_fields_present(self):
-        ctx = self._make()
-        ctx.validate()  # must not raise
-
     def test_missing_log_file_name_raises(self):
         ctx = LoggingContext({"logging_level": "INFO", "log_file_dir": "/tmp/logs"})
         with pytest.raises(ValueError, match="log_file_name"):
             ctx.validate()
 
-    def test_verbose_default_false(self):
-        ctx = self._make()
-        assert ctx.verbose is False
-
-    def test_verbose_true_from_payload(self):
-        ctx = self._make({"verbose": True})
-        assert ctx.verbose is True
-
-    def test_verbose_false_explicit(self):
-        ctx = self._make({"verbose": False})
-        assert ctx.verbose is False
-
-    def test_validate_passes_without_verbose(self):
-        ctx = LoggingContext({"logging_level": "INFO", "log_file_name": "x", "log_file_dir": "/tmp"})
-        ctx.validate()  # must not raise — verbose is optional
+    @pytest.mark.parametrize("given, expected", [(None, False), (True, True), (False, False)],
+                             ids=["absent", "true", "false"])
+    def test_verbose(self, given, expected):
+        ctx = self._make({} if given is None else {"verbose": given})
+        assert ctx.verbose is expected
 
 
 # ============================================================================
@@ -658,21 +626,13 @@ class TestStagingContextPathValidation:
     def _make_ctx(self, stages):
         return StagingContext({"stages": stages})
 
-    def test_path_absent_is_valid(self):
-        ctx = self._make_ctx([{"nb_name": "NB_Stage"}])
-        ctx.validate()  # should not raise
-
     def test_path_present_and_non_blank_is_valid(self):
         ctx = self._make_ctx([{"nb_name": "NB_Stage", "path": "customer_"}])
         ctx.validate()  # should not raise
 
-    def test_path_present_but_blank_raises(self):
-        ctx = self._make_ctx([{"nb_name": "NB_Stage", "path": ""}])
-        with pytest.raises(ValueError, match="'path' is present but blank"):
-            ctx.validate()
-
-    def test_path_present_whitespace_only_raises(self):
-        ctx = self._make_ctx([{"nb_name": "NB_Stage", "path": "   "}])
+    @pytest.mark.parametrize("path", ["", "   "], ids=["empty", "whitespace"])
+    def test_path_present_but_blank_raises(self, path):
+        ctx = self._make_ctx([{"nb_name": "NB_Stage", "path": path}])
         with pytest.raises(ValueError, match="'path' is present but blank"):
             ctx.validate()
 

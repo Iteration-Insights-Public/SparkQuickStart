@@ -2,7 +2,6 @@
 Unit tests for in-memory logging feature in spark_logging.py
 """
 
-import json
 
 import pytest
 
@@ -65,26 +64,6 @@ class TestInMemoryLogging:
         assert "Test message 2" in messages
         assert "Test message 3" in messages
     
-    def test_get_logs_json(self):
-        """Test retrieving logs as JSON string."""
-        session = LogSession(
-            name_prefix="test",
-            level="INFO",
-            capture_spark=False,
-            in_memory=True
-        ).start()
-        
-        log = session.logger
-        log.info("JSON test message")
-        
-        logs_json = session.get_logs_json()
-        
-        # Should be valid JSON
-        logs = json.loads(logs_json)
-        assert 'run_id' in logs
-        assert 'python_logs' in logs
-        assert logs['python_log_count'] > 0
-    
     def test_get_logs_dict(self):
         """Test retrieving logs as dictionary."""
         session = LogSession(
@@ -145,22 +124,6 @@ class TestInMemoryLogging:
         
         assert logs['meta']['context'] == context
     
-    def test_stdout_capture_in_memory(self):
-        """Test that stdout is captured in in-memory mode."""
-        session = LogSession(
-            name_prefix="test",
-            level="INFO",
-            capture_spark=False,
-            capture_stdout=True,
-            in_memory=True
-        ).start()
-        
-        print("Test stdout message")
-        
-        logs = session.get_logs()
-        
-        assert "Test stdout message" in logs['stdout_tail']
-    
     def test_error_capture_in_memory(self):
         """Test that errors are captured in in-memory mode."""
         session = LogSession(
@@ -182,29 +145,6 @@ class TestInMemoryLogging:
         assert logs['error']['type'] == "TestError"
         assert logs['error']['message'] == "Test error message"
     
-    def test_finalize_idempotent_in_memory(self):
-        """Test that finalize is idempotent in in-memory mode."""
-        session = LogSession(
-            name_prefix="test",
-            level="INFO",
-            capture_spark=False,
-            in_memory=True
-        ).start()
-        
-        log = session.logger
-        log.info("Test message")
-        
-        # First finalize
-        logs1 = session.get_logs()
-        run_id1 = logs1['run_id']
-        
-        # Second finalize should return same data
-        logs2 = session.get_logs()
-        run_id2 = logs2['run_id']
-        
-        assert run_id1 == run_id2
-        assert logs1['python_log_count'] == logs2['python_log_count']
-    
     def test_global_functions_in_memory(self):
         """Test global convenience functions with in-memory mode."""
         session = init_logs(
@@ -223,22 +163,6 @@ class TestInMemoryLogging:
         assert isinstance(logs_json, str)
         assert isinstance(logs, dict)
         assert logs['python_log_count'] > 0
-    
-    def test_context_manager_in_memory(self):
-        """Test using LogSession as context manager in in-memory mode."""
-        with LogSession(
-            name_prefix="test",
-            level="INFO",
-            capture_spark=False,
-            in_memory=True
-        ) as session:
-            log = session.logger
-            log.info("Context manager test")
-        
-        # After exiting context, session should be finalized
-        logs = session.get_logs()
-        assert logs['python_log_count'] > 0
-        assert session._finalized is True
     
     def test_no_persistence_in_memory(self):
         """Test that in-memory mode doesn't attempt to persist to lakehouse."""

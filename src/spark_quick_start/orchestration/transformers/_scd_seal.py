@@ -127,8 +127,10 @@ def check_scd_seal(adapter: PlatformAdapter, spark: SparkSession, identifier: st
 
     Returns:
         `"unsupported"` when the adapter's `get_table_properties` refuses the identifier of an
-        existing target with `UnsupportedTableIdentifier` (a hyphenated or backtick-quoted name
-        part, a four-part name, a path with a backtick, `$` or control character): it is neither
+        existing target with `UnsupportedTableIdentifier` (a name outside the platform's grammar,
+        `PlatformAdapter.check_table_reference`: on Fabric more than four parts or an unsafe
+        quoted part, elsewhere anything but 1 to 3 plain parts; a path with a backtick, `$` or
+        control character): it is neither
         checked nor sealed, one WARNING names it, and the load writes as it did before F211. Only
         that refusal is caught; any other error propagates, before any write. `"first_write"`
         when the table is absent (seal after the write; an identifier the seal cannot handle

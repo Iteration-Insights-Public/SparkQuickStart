@@ -9,6 +9,37 @@ Compatibility in [the load-context reference](docs/reference/load-context.md#com
 
 ## [Unreleased]
 
+## [0.7.1] — 2026-12-11
+
+### Added
+
+- Each version published to the public repository is tagged there `v<version>`, so it can be
+  installed pinned to the version by name (`...SparkQuickStart@v<version>`) rather than by commit
+  SHA. [Installation](README.md#installation) shows the pin; an earlier publication with no tag
+  is still pinned by its commit SHA.
+- On Microsoft Fabric a table can be named in four parts, `workspace.lakehouse.schema.table`, the
+  form a notebook with no default lakehouse needs. A part Spark reads only quoted, such as a
+  workspace name with a hyphen, a space or a dot, is written backtick-quoted
+  (`` `my-ws`.lh.dbo.customer ``), holding printable ASCII with no backtick or `$`. Every
+  statement the library builds from a table name takes it: the staging table's drop, the SCD and
+  Data Vault seals, and a column the landing writer adds. An SCD target named this way that 0.7.0
+  left unsealed is sealed on its next load, with the usual WARNING that it had no seal. Databricks
+  and local runs keep names of 1 to 3 plain parts. `PlatformAdapter.check_table_reference` raises
+  `UnsupportedTableIdentifier` when an adapter can build no SQL naming a table, and returns `None`
+  otherwise; `MockPlatformAdapter` records each name it is given in `check_table_reference_calls`.
+
+### Changed
+
+- `PlatformAdapter.drop_delta` refuses a table name it cannot build SQL for with
+  `UnsupportedTableIdentifier`, a `ValueError` subclass, where it raised a plain `ValueError`.
+  Import it from `spark_quick_start.adapters.platform_adapter`.
+
+### Fixed
+
+- A Data Vault load into a new target whose name or path no SQL can be built for is refused
+  before anything is written. It used to write the rows and then fail at the seal, leaving a
+  populated, unsealed table that every later load refused.
+
 ## [0.7.0] — 2026-12-05
 
 ### Added

@@ -332,6 +332,7 @@ satellite (`RecordSource` constant) and for a hub (the loading source constant).
   method. A sidecar file beside a path table was rejected: it cannot exist for a catalog name, it
   is a file operation (rule 7) and it is outside the Delta transaction.
   *Amended 2026-10-01 by F157: values are held by a character denylist, not a closed set: no quote, backslash, backtick, `$` or control character, `$` because Spark substitutes `${…}` inside quoted literals and names before parsing (found by F157's check-adversary). A configured `hash_separator` holding one of these would load and then fail at sealing, so F158 refuses it up front in `SCDContext.validate`. A path keeps its backslashes and quotes, which are literal inside the backtick-quoted name.*
+  *Amended 2026-12-11 by F272: the name is quoted by the adapter's own grammar, `_table_reference`, which replaced `_quote_uc_name` (1 to 3 plain parts by default; on Fabric up to four, `workspace.lakehouse.schema.table`, with backtick-quoted parts). `check_hash_seal` now asks `check_table_reference` before anything else, so a target whose seal no SQL can be written for is refused before the first write, rather than written and then left populated and unsealed, which every later load refused.*
 - Hash reproducibility outside Spark: `sha2`/`md5` hex of the same normalised string must equal
   what the SQL endpoint computes, so a consumer can rebuild a key. `upper` on non-ASCII text may
   differ between Spark and a binary UTF-8 collation. Not provable here; a live check on both

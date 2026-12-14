@@ -112,8 +112,8 @@ def test_no_test_is_pinned_to_an_xdist_group(request) -> None:
     """No test carries an xdist group, so every engine test can spread across workers.
 
     Session scope is per process: under `pytest -n N` each worker is its own JVM with its own
-    SparkSession, and CI and the documented local commands rely on that (`--dist loadfile`
-    keeps a module on one worker). A `xdist_group("spark")` pin used to put every engine
+    SparkSession, and CI and the documented local commands rely on that (`--dist worksteal`
+    lets a worker take tests another has not started). A `xdist_group("spark")` pin used to put every engine
     test on a single worker, which left the engine suite, nearly all of the wall time,
     serial. This guards against the pin coming back.
 

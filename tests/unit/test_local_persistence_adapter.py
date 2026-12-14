@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import os
 
-from spark_quick_start.spark_logging import LocalFilePersistenceAdapter, LogPersistenceAdapter
+from spark_quick_start.spark_logging import LocalFilePersistenceAdapter
 
 
 class TestLocalFilePersistenceAdapter:
@@ -55,18 +55,3 @@ class TestLocalFilePersistenceAdapter:
     def test_notebook_exit_noop(self):
         a = LocalFilePersistenceAdapter()
         a.notebook_exit("value")  # should not raise or do anything
-
-    def test_is_subclass(self):
-        assert issubclass(LocalFilePersistenceAdapter, LogPersistenceAdapter)
-
-
-class TestAdapterContractLocal:
-    """LogPersistenceAdapter contract check, relocated from
-    tests/test_spark_logging.py's TestAdapterContract."""
-
-    def test_local_has_required_methods(self):
-        a = LocalFilePersistenceAdapter()
-        assert callable(a.mkdir)
-        assert callable(a.write)
-        assert callable(a.copy)
-        assert callable(a.notebook_exit)

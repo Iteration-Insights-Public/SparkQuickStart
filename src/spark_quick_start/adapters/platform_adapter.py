@@ -46,34 +46,60 @@ except ImportError:
     DeltaTable = None  # type: ignore
 
 
-_UC_NAME_RE = re.compile(r"[A-Za-z0-9_]+(\.[A-Za-z0-9_]+){0,2}")
+# A plain name part: ASCII letters, digits and underscores, spelled out; `\w` would let in any
+# Unicode letter or digit.
+_PLAIN_PART = r"[A-Za-z0-9_]+"
+_PLAIN_PART_RE = re.compile(_PLAIN_PART)
+# A part Spark reads only backtick-quoted (a Fabric workspace name with a hyphen, a space or a dot),
+# accepted where the platform allows it (F272). Inside the quotes, printable ASCII only, a closed
+# set (the owner's decision, 2026-12-11): no backtick, which would end the name (Spark's doubled
+# backtick is refused too); no `$`, which Spark's `${…}` substitution rewrites inside backticks
+# before parsing (F157); and nothing outside ASCII, which shuts out a lone surrogate (py4j cannot
+# encode it, and retries until a RecursionError: F272's check-adversary) and every lookalike that
+# Unicode normalisation would turn into a backtick, `$` or dot, should any layer normalise.
+_ANY_PART_RE = re.compile(_PLAIN_PART + r"|`[\x20-\x23\x25-\x5f\x61-\x7e]+`")
+_PLAIN_NAME = ("a plain catalog.schema.table name (letters, digits, underscores, at most three "
+               "dot-separated parts)")
 
 
-def _quote_uc_name(identifier: str) -> str:
-    """Backtick-quote a UC name for interpolation into DDL.
+def _quote_table_name(identifier: str, *, max_parts: int = 3, quoted_parts: bool = False,
+                      expected: str = _PLAIN_NAME) -> str:
+    """Backtick-quote a table name for interpolation into DDL, after holding it to a strict grammar.
 
-    drop_delta() is the one place this codebase builds SQL by interpolation —
-    DROP TABLE takes an identifier, which cannot be a bind parameter. The
-    identifier is derived from caller configuration (staging_table_path and
-    global_context.id, which build the scratch table names), so it is validated against a
-    strict shape first and quoted second.
+    DROP TABLE, DESCRIBE DETAIL and ALTER TABLE take an identifier, which cannot be a bind
+    parameter, so the name is interpolated. It is derived from caller configuration
+    (staging_table_path and global_context.id, which build the scratch table names, and
+    target_table_path), so it is validated against a strict shape first and quoted second.
 
     Statement chaining is not the risk — Spark's sql() parses a single
     statement and rejects "a; DROP TABLE b" outright. The risk is a value that
     is itself a valid identifier pointing somewhere unintended. Validation
     cannot decide intent, but it does guarantee the string is nothing but a
-    one-to-three-part name, so no quoting or comment syntax can escape.
+    name of whole parts, so no quoting or comment syntax can escape.
+
+    The grammar is the platform's (`PlatformAdapter._table_reference`): by default 1 to 3 plain
+    parts; Fabric allows four, and parts already backtick-quoted (F272). The name is read one part
+    at a time rather than split on `.`, because a quoted part may hold a dot; whitespace and
+    comments, which Spark's own parser would skip, are refused.
 
     Raises:
-        ValueError: if *identifier* is not a plain 1-3 part name.
+        ValueError: naming *identifier* and the *expected* form, for anything else.
     """
-    if not _UC_NAME_RE.fullmatch(identifier):
-        raise ValueError(
-            f"Refusing to build DDL for unsafe table identifier {identifier!r}. "
-            "Expected a plain catalog.schema.table name (letters, digits, "
-            "underscores, at most three dot-separated parts)."
-        )
-    return ".".join(f"`{part}`" for part in identifier.split("."))
+    part_re = _ANY_PART_RE if quoted_parts else _PLAIN_PART_RE
+    parts: list[str] = []
+    position = 0
+    while len(parts) < max_parts:
+        part = part_re.match(identifier, position)
+        if part is None:
+            break
+        parts.append(part.group())
+        position = part.end()
+        if position == len(identifier):
+            return ".".join(p if p.startswith("`") else f"`{p}`" for p in parts)
+        if identifier[position] != ".":
+            break
+        position += 1
+    raise ValueError(f"Refusing to build DDL for unsafe table identifier {identifier!r}. Expected {expected}.")
 
 
 # Table properties the library writes live under its own namespace (F157); the values are
@@ -115,10 +141,13 @@ def _column_type(dtype: Any) -> str:
     return str(dtype.simpleString())
 
 
-def _add_columns_sql(identifier: str, fields: Sequence[StructField]) -> str:
-    """The `ALTER TABLE … ADD COLUMNS` statement for *fields*, every name checked and quoted."""
+def _add_columns_sql(reference: str, fields: Sequence[StructField]) -> str:
+    """The `ALTER TABLE … ADD COLUMNS` statement for *fields*, every name checked and quoted.
+
+    *reference* is the table's, already built by the adapter's `_table_reference`.
+    """
     columns = ", ".join(f"{_quote_column(f.name)} {_column_type(f.dataType)}" for f in fields)
-    return f"ALTER TABLE {_table_reference(identifier)} ADD COLUMNS ({columns})"
+    return f"ALTER TABLE {reference} ADD COLUMNS ({columns})"
 
 
 def _quote_delta_path(path: str) -> str:
@@ -138,20 +167,24 @@ def _quote_delta_path(path: str) -> str:
 
 
 class UnsupportedTableIdentifier(ValueError):
-    """The identifier cannot be turned into SQL by `get_table_properties` or `set_table_properties`.
+    """The identifier cannot be turned into SQL by the adapter (`check_table_reference`).
 
-    Raised for a name that is not 1 to 3 plain parts (hyphenated, backtick-quoted, four parts) and
-    for a path with a backtick, `$` or control character, so a caller can tell this refusal from
-    any other `ValueError`, such as a refused property key or value (F211). A `ValueError`
-    subclass: code that catches `ValueError` is unaffected.
+    Raised for a name outside the platform's grammar (by default anything but 1 to 3 plain parts,
+    such as a hyphenated, backtick-quoted or four-part name; on Fabric anything but 1 to 4 parts,
+    each plain or backtick-quoted printable ASCII, F272) and for a path with a backtick, `$` or control
+    character, so a caller can tell this refusal from any other `ValueError`, such as a refused
+    property key or value (F211). A `ValueError` subclass: code that catches `ValueError` is
+    unaffected.
     """
 
 
-def _table_reference(identifier: str) -> str:
-    """The SQL reference for *identifier*: a quoted catalog name, or a quoted `delta.` path.
+def _sql_reference(identifier: str, *, max_parts: int = 3, quoted_parts: bool = False,
+                   expected: str = _PLAIN_NAME) -> str:
+    """The SQL reference for *identifier*: a quoted table name, or a quoted `delta.` path.
 
-    A `str` subclass is refused outright: its `split` or `__format__` could differ from what
-    the checks saw.
+    A name is held to the grammar the keywords give (`_quote_table_name`); the adapter's
+    `_table_reference` chooses them. A `str` subclass is refused outright: its methods or
+    `__format__` could differ from what the checks saw.
 
     Raises:
         UnsupportedTableIdentifier: for every refusal, a `ValueError` carrying the reason.
@@ -159,7 +192,9 @@ def _table_reference(identifier: str) -> str:
     try:
         if type(identifier) is not str:
             raise ValueError(f"Refusing to build SQL for unsafe table identifier {identifier!r}: not a str.")
-        return _quote_uc_name(identifier) if _is_uc_name(identifier) else _quote_delta_path(identifier)
+        if not _is_uc_name(identifier):
+            return _quote_delta_path(identifier)
+        return _quote_table_name(identifier, max_parts=max_parts, quoted_parts=quoted_parts, expected=expected)
     except UnsupportedTableIdentifier:
         raise
     except ValueError as exc:
@@ -252,6 +287,42 @@ class PlatformAdapter(ABC):
             Callers needing strict three-part validation must check separately.
         """
         return _is_uc_name(identifier)
+
+    def check_table_reference(self, identifier: str) -> None:
+        """Refuse *identifier* when this adapter can build no SQL statement naming it (F272).
+
+        `drop_delta`, `get_table_properties`, `set_table_properties` and `add_delta_columns`
+        interpolate the table into SQL, so they hold it to this platform's name grammar first:
+        by default a name of 1 to 3 plain parts (letters, digits, underscores); on Fabric 1 to 4,
+        `workspace.lakehouse.schema.table`, each part plain or backtick-quoted printable ASCII with
+        no backtick or `$`. A path may hold no
+        backtick, `$` or control character. A caller that will later change a table by SQL, such as a
+        seal written after the first write, asks here before it writes, so the refusal comes first.
+
+        Concrete, and no platform adapter overrides it, as none overrides `is_table_identifier`:
+        what differs per platform is the grammar, `_table_reference`, which Fabric overrides.
+        `MockPlatformAdapter` overrides it only to record each call. The SQL text itself stays inside the
+        adapter (spark-delta-cost 5), so this answers only whether it can be built. Pure string
+        work; no Spark action.
+
+        Raises:
+            UnsupportedTableIdentifier: naming *identifier* and the form this platform accepts.
+        """
+        self._table_reference(identifier)
+
+    def _table_reference(self, identifier: str) -> str:
+        """The SQL text naming *identifier* in a statement this adapter builds (F272).
+
+        Each name part backtick-quoted, or `` delta.`<path>` `` for a path. The default holds a
+        name to 1 to 3 plain parts, a Unity Catalog or metastore name, with the refusal message it
+        had before F272; Databricks and the local adapter inherit it, since Unity Catalog has no
+        four-part name. `FabricAdapter` overrides it. Protected so that only an adapter builds SQL
+        text from a table name; a caller asks `check_table_reference`.
+
+        Raises:
+            UnsupportedTableIdentifier: for every refusal.
+        """
+        return _sql_reference(identifier)
 
 
     @abstractmethod
@@ -476,6 +547,11 @@ class PlatformAdapter(ABC):
         Args:
             spark: Active SparkSession (needed to issue DROP TABLE).
             identifier: UC table name or filesystem path.
+
+        Raises:
+            UnsupportedTableIdentifier: an existing table's name is one this adapter builds no
+                SQL for (`check_table_reference`); nothing is dropped.
+            ValueError: the path exists and is not a Delta table; nothing is deleted.
         """
         is_name = _is_uc_name(identifier)
         if not (self.delta_table_exists(spark, identifier) if is_name
@@ -500,7 +576,7 @@ class PlatformAdapter(ABC):
 
         try:
             if is_name:
-                spark.sql(f"DROP TABLE IF EXISTS {_quote_uc_name(identifier)}")
+                spark.sql(f"DROP TABLE IF EXISTS {self._table_reference(identifier)}")
             else:
                 self.delete_path(identifier)
         except ValueError:
@@ -562,21 +638,22 @@ class PlatformAdapter(ABC):
 
         Args:
             spark: The session.
-            identifier: A catalog name (1 to 3 parts) or a path or URI.
+            identifier: A catalog name, in the form `check_table_reference` accepts on this
+                platform, or a path or URI.
 
         Returns:
             Every property the table has, the library's (`spark_quick_start.*`) and Delta's
             alike; empty when it has none.
 
         Raises:
-            ValueError: if *identifier* is not a plain `str`, is a name that is not 1 to 3
-                plain parts (a relative `Tables/x` counts as a name and is refused), or is a
-                path with a backtick, `$` or control character.
+            UnsupportedTableIdentifier: a `ValueError`, if *identifier* is not a plain `str`, is
+                a name outside this platform's grammar (a relative `Tables/x` counts as a name
+                and is refused), or is a path with a backtick, `$` or control character.
             Exception: Spark's own error when nothing is there or it is not a Delta table;
                 a caller tells "missing" from "present without properties" with
                 `delta_table_exists` first.
         """
-        row = spark.sql(f"DESCRIBE DETAIL {_table_reference(identifier)}").first()
+        row = spark.sql(f"DESCRIBE DETAIL {self._table_reference(identifier)}").first()
         return dict(row["properties"] or {}) if row is not None else {}
 
     def set_table_properties(
@@ -600,7 +677,7 @@ class PlatformAdapter(ABC):
         """
         if not properties:
             return
-        reference = _table_reference(identifier)
+        reference = self._table_reference(identifier)
         literals = _property_literals(properties)
         spark.sql(f"ALTER TABLE {reference} SET TBLPROPERTIES ({literals})")
 
@@ -613,12 +690,13 @@ class PlatformAdapter(ABC):
         backtick-quoted, nested field names included. Portable; no adapter overrides it.
 
         Raises:
-            UnsupportedTableIdentifier: for an identifier or a column name, at any depth, that no
-                SQL can be built for safely: a `$` or a control character.
+            UnsupportedTableIdentifier: for an identifier `check_table_reference` refuses, or a
+                column name, at any depth, that no SQL can be built for safely: a `$` or a
+                control character.
         """
         if not fields:
             return
-        spark.sql(_add_columns_sql(identifier, fields))
+        spark.sql(_add_columns_sql(self._table_reference(identifier), fields))
 
     def resolve_delta_table(self, spark: SparkSession, identifier: str) -> Any:
         """Return a ``DeltaTable`` instance for *identifier*."""
@@ -699,6 +777,16 @@ class MockPlatformAdapter(PlatformAdapter):
             k: dict(v) for k, v in (table_properties or {}).items()}
         self.get_table_properties_calls: list[str] = []
         self.set_table_properties_calls: list[tuple[str, dict[str, str]]] = []
+        self.check_table_reference_calls: list[str] = []
+
+    def check_table_reference(self, identifier: str) -> None:
+        """Record *identifier*, then refuse what the default refuses (F272).
+
+        The mock's own property and column stubs check through `_table_reference` instead, so
+        this records only what a caller asked.
+        """
+        self.check_table_reference_calls.append(identifier)
+        super().check_table_reference(identifier)
 
     def get_secret(self, scope: str, key: str) -> str:
         """Return the mapped secret; record ``(scope, key)``, never the value."""
@@ -798,7 +886,7 @@ class MockPlatformAdapter(PlatformAdapter):
         return path in self._non_empty_paths
 
     def get_table_properties(self, spark: SparkSession, identifier: str) -> dict[str, str]:
-        _table_reference(identifier)  # the same identifier refusals as the default
+        self._table_reference(identifier)  # the same identifier refusals as the default
         self.get_table_properties_calls.append(identifier)
         # The default raises on a missing table, as DESCRIBE DETAIL does; so does the mock, for
         # an identifier in neither existing_tables nor table_properties.
@@ -809,14 +897,14 @@ class MockPlatformAdapter(PlatformAdapter):
     def set_table_properties(
         self, spark: SparkSession, identifier: str, properties: Mapping[str, str]
     ) -> None:
-        _table_reference(identifier)  # the same refusals as the default, before recording
+        self._table_reference(identifier)  # the same refusals as the default, before recording
         _property_literals(properties)
         self.set_table_properties_calls.append((identifier, dict(properties)))
         self._table_properties.setdefault(identifier, {}).update(properties)
 
     def add_delta_columns(self, spark: SparkSession, identifier: str, fields: Sequence[StructField]) -> None:
         """Refuse what the default refuses; record the identifier and the column names; change nothing."""
-        _add_columns_sql(identifier, fields)
+        _add_columns_sql(self._table_reference(identifier), fields)
         self.add_delta_columns_calls.append((identifier, [f.name for f in fields]))
 
     def resolve_delta_table(self, spark: SparkSession, identifier: str) -> Any:

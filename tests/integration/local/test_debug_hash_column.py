@@ -25,14 +25,8 @@ from spark_quick_start.orchestration.transformers import (
 
 
 @pytest.fixture(autouse=True)
-def _require_working_delta(spark, tmp_path_factory):
-    """Skip unless this session can round-trip a Delta table; see test_materialize_scratch_integration."""
-    pytest.importorskip("delta", reason="delta-spark not installed")
-    probe = str(tmp_path_factory.mktemp("delta_probe") / "t")
-    try:
-        spark.range(1).write.format("delta").mode("overwrite").save(probe)
-    except Exception as exc:  # pragma: no cover — environment-dependent
-        pytest.skip(f"Delta not usable in this Spark session: {type(exc).__name__}")
+def _require_working_delta(require_working_delta):
+    """Skip unless Delta works here; probed once per worker by `require_working_delta` in tests/conftest.py."""
 
 
 def _context(root, correlation_id, load_type="Incremental"):
@@ -85,31 +79,34 @@ def _table(spark, root):
     return spark.read.format("delta").load(f"{root}/silver/customer")
 
 
-def test_the_target_schema_does_not_gain_the_debug_column(spark, tmp_path, load):
+def test_the_debug_column_never_reaches_the_target(spark, tmp_path, load):
+    """Four loads on one table, the target checked after each: an Incremental change, a Full load
+    with a change and no delete, then a Full load whose only change is a delete. Every load changes a
+    row: one that changes nothing is halted by the guard with success, and would test nothing.
+
+    One chain where three tests each repeated the first load (#80): 4 loads instead of 6. Timed on
+    their own in the CI image, the chain took about half the three tests' time. Each message names
+    its load, since a failing load stops the ones after it.
+    """
+    def after(step):
+        table = _table(spark, tmp_path)
+        assert "dbg_hash" not in table.columns, f"after {step}: the debug column reached the target"
+        return table.collect()
+
     load([(1, "Ada"), (2, "Grace")], "run-1")
+
     load([(1, "Ada L."), (2, "Grace")], "run-2")  # an SCD2 change: close-out plus new version
+    rows = after("load 2, Incremental with a change")
+    assert sum(r["customer_id"] == 1 for r in rows) == 2, "after load 2: customer 1 has a closed and a new version"
 
-    assert "dbg_hash" not in _table(spark, tmp_path).columns
-    assert _table(spark, tmp_path).filter("customer_id = 1").count() == 2
+    load([(1, "Ada M."), (2, "Grace")], "run-3", load_type="Full")  # a change, no delete
+    rows = after("load 3, Full with a change and no delete")
+    assert sum(r["customer_id"] == 1 for r in rows) == 3, "after load 3: customer 1 has a third version"
 
-
-def test_a_full_load_with_a_change_and_no_delete_does_not_gain_the_column(spark, tmp_path, load):
-    load([(1, "Ada"), (2, "Grace")], "run-1")
-
-    load([(1, "Ada L."), (2, "Grace")], "run-2", load_type="Full")
-
-    assert "dbg_hash" not in _table(spark, tmp_path).columns
-    assert _table(spark, tmp_path).filter("customer_id = 1").count() == 2
-
-
-def test_a_full_load_with_a_delete_succeeds_and_does_not_gain_the_column(spark, tmp_path, load):
-    load([(1, "Ada"), (2, "Grace")], "run-1")
-
-    load([(1, "Ada")], "run-2", load_type="Full")  # 2 is absent: deleted
-
-    table = _table(spark, tmp_path)
-    assert "dbg_hash" not in table.columns
-    assert table.filter("customer_id = 2 AND scdCurrentFlag = 'Y'").first()["scdDeletedFlag"] == "Y"
+    load([(1, "Ada M.")], "run-4", load_type="Full")  # 2 is absent: deleted
+    rows = after("load 4, Full with a delete")
+    current = [r["scdDeletedFlag"] for r in rows if r["customer_id"] == 2 and r["scdCurrentFlag"] == "Y"]
+    assert current == ["Y"], "after load 4: customer 2's current row is the deleted one"
 
 
 def test_a_target_that_already_holds_the_column_keeps_it_and_later_loads_leave_it_null(spark, tmp_path, load):

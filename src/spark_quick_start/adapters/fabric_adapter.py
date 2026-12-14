@@ -7,11 +7,29 @@ from __future__ import annotations
 
 from typing import Any
 
-from spark_quick_start.adapters.platform_adapter import PlatformAdapter
+from spark_quick_start.adapters.platform_adapter import PlatformAdapter, _sql_reference
+
+_FABRIC_NAME = ("a Fabric table name of at most four dot-separated parts, "
+                "workspace.lakehouse.schema.table, each letters, digits and underscores, or "
+                "backtick-quoted printable ASCII with no backtick or `$` inside (a workspace "
+                "name with a hyphen, a space or a dot must be backtick-quoted)")
 
 
 class FabricAdapter(PlatformAdapter):
     """Microsoft Fabric adapter — delegates to notebookutils (lazy import)."""
+
+    def _table_reference(self, identifier: str) -> str:
+        """A lakehouse table by its full name, `workspace.lakehouse.schema.table` (F272).
+
+        A notebook with no default lakehouse, or one reaching a table in another workspace, names
+        the table in four parts. Spark's parser reads a part holding a hyphen, a space or a dot only
+        when it is backtick-quoted (observed on Spark 3.5.1), so such a part arrives quoted, and is
+        kept as given; a plain part is quoted here. One to three parts are accepted as everywhere.
+        A quoted part holds printable ASCII only, with no backtick or `$`, so a non-ASCII workspace
+        name is refused. Not provable here: whether Fabric runs each statement with a four-part
+        name, and which workspace names it allows in one (F272).
+        """
+        return _sql_reference(identifier, max_parts=4, quoted_parts=True, expected=_FABRIC_NAME)
 
     def run_notebook(self, name: str, timeout: int, args: dict[str, Any]) -> str:
         import notebookutils  # type: ignore

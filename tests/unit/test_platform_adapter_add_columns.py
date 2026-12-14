@@ -5,6 +5,7 @@ import pytest
 from pyspark.sql.types import ArrayType, IntegerType, MapType, StringType, StructField, StructType
 
 from spark_quick_start.adapters import MockPlatformAdapter
+from spark_quick_start.adapters.local_adapter import LocalAdapter
 from spark_quick_start.adapters.platform_adapter import UnsupportedTableIdentifier, _add_columns_sql
 
 
@@ -22,14 +23,12 @@ def _nested() -> StructField:
 
 
 def test_every_name_is_quoted_at_every_depth():
-    sql = _add_columns_sql("/lake/raw/t", [StructField("email", StringType()), _nested()])
+    sql = _add_columns_sql(LocalAdapter()._table_reference("/lake/raw/t"), [StructField("email", StringType()), _nested()])
     assert sql == ("ALTER TABLE delta.`/lake/raw/t` ADD COLUMNS (`email` string, `weird``name` "
                    "struct<`x,y>`: map<string, struct<`a b`: int, `c-d`: array<string>>>>)")
 
 
 def test_the_default_runs_one_statement_and_none_for_no_fields():
-    from spark_quick_start.adapters.local_adapter import LocalAdapter
-
     spark = _Spark()
     LocalAdapter().add_delta_columns(spark, "cat.sch.t", [])
     LocalAdapter().add_delta_columns(spark, "cat.sch.t", [StructField("n", IntegerType())])
@@ -43,7 +42,7 @@ def test_the_default_runs_one_statement_and_none_for_no_fields():
 ])
 def test_a_dollar_or_control_character_at_any_depth_is_refused(field):
     with pytest.raises(UnsupportedTableIdentifier):
-        _add_columns_sql("/lake/raw/t", [field])
+        _add_columns_sql("delta.`/lake/raw/t`", [field])
 
 
 def test_the_mock_refuses_what_the_default_refuses_and_records_the_rest():

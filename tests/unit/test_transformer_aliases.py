@@ -33,14 +33,9 @@ _PACKAGES = {old: (_TRANSFORMERS,) if old == "IncrementalTargetTableTransformer"
              else (_TRANSFORMERS, _ORCHESTRATION) for old in _RENAMED}
 
 
-@pytest.mark.parametrize("old,new", sorted(_RENAMED.items()))
-def test_the_new_name_is_exported_and_the_old_one_is_not(old: str, new: str) -> None:
-    for package in _PACKAGES[old]:
-        module = importlib.import_module(package)
-        assert new in module.__all__, f"{package} does not export {new}"
-        assert old not in module.__all__, f"{package} still exports the deprecated {old}"
-
-
+# Which package exports each new name is pinned by tests/architecture/public_api.txt: the snapshot
+# renders every name in `__all__` by getattr, so an old name listed there fails it whether or not it
+# is defined, and one that is defined fails the test below.
 @pytest.mark.parametrize("old", sorted(_RENAMED))
 def test_the_old_name_no_longer_resolves(old: str) -> None:
     """Neither as an attribute of the module it was defined in or a package that exported it,

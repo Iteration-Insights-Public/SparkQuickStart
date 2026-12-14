@@ -101,17 +101,25 @@ def check_hash_seal(adapter: PlatformAdapter, spark: SparkSession, identifier: s
                     settings: HashSettings) -> bool:
     """Compare *settings* with the table's seal, before a write; return whether to seal after it.
 
-    Cost: one existence check, then for an existing table one metadata read, and for an
-    existing table with no seal one `isEmpty()` over it, the only action that reads data.
+    The adapter is asked first whether it can build SQL naming the table (F272): the seal is set
+    by SQL after the write, so a target it cannot name would be written and then left unsealed,
+    and every later load would refuse it as populated without a seal.
+
+    Cost: the identifier check, string work only; one existence check, then for an existing table
+    one metadata read, and for an existing table with no seal one `isEmpty()` over it, the only
+    action that reads data.
 
     Returns:
         True when the table is missing, or present and empty with no seal: the write about to
         happen is its first, and `write_hash_seal` follows it. False when the seal matches.
 
     Raises:
+        UnsupportedTableIdentifier: a `ValueError`, when the adapter can build no SQL naming
+            *identifier* (`PlatformAdapter.check_table_reference`); nothing has been read or written.
         ValueError: when the seal differs from *settings*, is partial, or is absent from a table
             that already has rows; nothing has been written.
     """
+    adapter.check_table_reference(identifier)
     if not adapter.delta_table_exists(spark, identifier):
         return True
     wanted = settings.as_properties()

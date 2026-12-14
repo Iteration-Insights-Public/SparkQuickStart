@@ -81,8 +81,8 @@ What entity to load and where.
 | `id` | `str` | required | Identifies this load; letters, digits and underscores only (`^[A-Za-z0-9_]+$`). It is part of every scratch table's name, lower-cased, so it must be unique, ignoring case, among load contexts that share a `staging_table_path`; see [Tables the library creates](#tables-the-library-creates). Raises `ValueError` naming `id` when missing, empty or of another shape. |
 | `entity_name` | `str` | required | The entity being loaded, such as `Customer`. |
 | `source_system` | `str` | required | The source system's name, written to the source system column unless `target_context.source_system_from_source` is true. |
-| `target_table_path` | `str` | required | The target Delta table, as a Unity Catalog name or a path. |
-| `staging_table_path` | `str` | required | The staging Delta table the load reads. Each staging notebook is given it with `__<nb_name>` appended; see `staging_table_schema` for how those tables reach this one, and [Tables the library creates](#tables-the-library-creates) for every table written beside it. |
+| `target_table_path` | `str` | required | The target Delta table, by catalog name or by path. A name has 1 to 3 parts (`catalog.schema.table`, or a Fabric lakehouse's `lakehouse.schema.table`), each letters, digits and underscores. With `FabricAdapter` it may have 4, `workspace.lakehouse.schema.table`, which a notebook with no default lakehouse needs; a part Spark reads only quoted, such as a workspace name with a hyphen, a space or a dot, is written backtick-quoted, holding printable ASCII with no backtick or `$`: `` `my-ws`.lh.dbo.customer ``. Where the library builds SQL from the name, it refuses any other form; see `check_table_reference` in [Platform adapters](platform-adapters.md). |
+| `staging_table_path` | `str` | required | The staging Delta table the load reads, named as `target_table_path` is; its last part takes the suffixes below, so it is a plain part, never backtick-quoted. Each staging notebook is given it with `__<nb_name>` appended; see `staging_table_schema` for how those tables reach this one, and [Tables the library creates](#tables-the-library-creates) for every table written beside it. |
 | `staging_table_schema` | object | required with `staging_context.stages` | The staging table's schema as Spark StructType JSON. `StagingTransformer` checks every staging notebook's table against it, raising `TypeError` on a mismatch, and merges them into `staging_table_path`. A context with `staging_context.stages` and no schema, or an empty one, raises `ValueError` naming both before any notebook runs. Also required by `SCDGracefulChangeDetectorTransformer`. A DQD source, which has no stages, does not read it. |
 | `notebook_timeout_seconds` | `int` | `90` | Timeout for each staging notebook, in seconds. |
 | `load_timestamp` | `str` | the current UTC time, ISO 8601 with microseconds | The run's load time T. The SCD writers stamp it as every written row's effective-from, and an `scd2` close-out ends at T less one microsecond; the Data Vault writers stamp it as `LoadTS`. Read as one instant in UTC: it must carry an offset (`Z` or `+00:00`; other offsets are converted), and may carry any number of fractional digits, cut to microseconds, so the seven ADF and Fabric `utcNow()` write are read. A value with no offset, a calendar date with no time (`2026-10-03` or `20261003`), or anything not ISO 8601 fails validation, as does a `target_context.properties.default_max_timestamp` at or before it. **The library does not check that load times increase.** A T equal to or earlier than the newest effective-from in the SCD target, or the newest `LoadTS` in the satellite, is the user's responsibility. Under `scd2` the closed row's effective-to precedes its effective-from and the new version's interval starts before the old one's, so the intervals invert; under `scd1` an earlier T rewinds the updated or soft-deleted row's effective-from and can lower the reported watermark; an append-only load stamps its rows behind existing ones; on a satellite an equal `LoadTS` makes a real change match an existing (key, `LoadTS`) row and be dropped silently, and an earlier one makes the "latest row" of a key the wrong one. For a rerun or a backfill, pass a later `load_timestamp`. A hub and a link take any T, as a key is inserted once. `LoadEndTS` stays the clock at stamping, so with a backfilled T it minus `LoadTS` is not a duration. |
@@ -147,7 +147,7 @@ go: the DQD one under `eager_materialize_source`, and those of any Materialize s
 - **Staging notebook tables** are rewritten by each notebook run and are kept after the run,
   including after they are merged. Once the staging function has returned its frame, the notebook
   drops the table with `drop_delta` and then writes it: `DROP TABLE` for a catalog name (a Unity
-  Catalog name, or a Fabric lakehouse `schema.table`), a recursive delete for a path, nothing when
+  Catalog name, or a Fabric lakehouse name of up to four parts), a recursive delete for a path, nothing when
   no table is there, and a refusal, failing the stage, when a path the driver can see holds
   something that is not a Delta table. A staging function that raises leaves last run's table in
   place. One must not read its own staging table: the frame is lazy, and the drop empties it
@@ -160,7 +160,7 @@ go: the DQD one under `eager_materialize_source`, and those of any Materialize s
 - **The merged staging table** is overwritten (with `overwriteSchema`) on every run that has staging
   stages, never deleted first and never dropped, so superseded files stay until `VACUUM`.
 - A drop that fails is swallowed by `drop_delta`, unless it fails with `ValueError` (a name
-  `_quote_uc_name` refuses), which propagates; after a swallowed failure the write overwrites whatever is there; a
+  the adapter's `check_table_reference` refuses), which propagates; after a swallowed failure the write overwrites whatever is there; a
   path it cannot recognise as Delta (a URI or `/mnt/...` path where `isDeltaTable` answers False) is
   not dropped either. Both leave superseded files behind until `VACUUM`. The write that follows
   carries `overwriteSchema`, so a scratch frame with a new or retyped column still writes.
@@ -342,9 +342,10 @@ record them as Delta table properties, `spark_quick_start.scd_<name>`
   `status` `"success"`, but is not retried: its WARNING says this load's rows were written under
   its own values, so the table may hold rows written two ways, and the next load will be refused.
   Check the rows before it, and change them or the seal as below.
-- **A target the library's table-property helpers do not accept** (a hyphenated or
-  backtick-quoted name part, a four-part name, a path with a backtick, `$` or control character)
-  is neither checked nor sealed: one WARNING names it, and the load writes as it did before F211.
+- **A target the library's table-property helpers do not accept** (a name outside the platform's
+  form, as `target_table_path` gives it: with `FabricAdapter` more than four parts or an unsafe
+  quoted part, elsewhere a hyphenated or backtick-quoted part or more than three parts; a path
+  with a backtick, `$` or control character) is neither checked nor sealed: one WARNING names it, and the load writes as it did before F211.
   For a target that exists, this is found before anything is written; for one the load creates,
   it is found at the seal, after the write, and its WARNING says the table was written but not
   sealed, and that every load of it will say so.
@@ -359,7 +360,8 @@ record them as Delta table properties, `spark_quick_start.scd_<name>`
   A sealed table costs one read in all.
 - A Data Vault table seals its own settings (`hash_algorithm`, `hash_separator`, the null token
   and the session time zone) and refuses a populated table with no seal; the SCD seal does not
-  touch it, and the Data Vault styles do not use the SCD writers.
+  touch it, and the Data Vault styles do not use the SCD writers. Unlike the SCD seal, it refuses
+  a target the table-property helpers do not accept, before anything is written.
 
 **Changing a sealed value on purpose** is a manual procedure; the library adds no operation for
 it. For a value that is written into rows (a flag value, or `default_max_timestamp` on open

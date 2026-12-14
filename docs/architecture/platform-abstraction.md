@@ -99,6 +99,13 @@ else, including a relative path, is a table name. The prefixes are in the
 [`is_table_identifier` row](../reference/platform-adapters.md#platformadapter) of the
 platform-adapter reference.
 
+The SQL the adapter builds from a name (`DROP TABLE`, `DESCRIBE DETAIL`, `ALTER TABLE`) quotes it
+by a name grammar the adapter owns, and only the adapter holds that text: the default allows 1 to 3
+plain parts, and `FabricAdapter` allows Fabric's `workspace.lakehouse.schema.table` and a
+backtick-quoted part. A caller outside the adapters, such as the Data Vault seal before its first
+write, asks `PlatformAdapter.check_table_reference` whether the name can be built, never for the
+SQL itself. The rule is `spark-delta-cost` rule 5 in `.claude/rules/spark-delta-cost.md`.
+
 ## Running notebooks locally
 
 `LocalAdapter` runs staging notebooks as registered Python callables or as `.ipynb` files. For

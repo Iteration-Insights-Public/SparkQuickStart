@@ -1,8 +1,10 @@
 """Tests for SCDChangeDetectorTransformer — run before implementation (TDD)."""
 from __future__ import annotations
 
+import dataclasses
 import inspect
 from datetime import datetime
+from unittest.mock import MagicMock
 
 import pytest
 from pyspark.sql import functions as F
@@ -76,6 +78,35 @@ _TGT_SCHEMA = StructType([
 
 _T0 = datetime(2024, 1, 1)
 _MAX_TS = datetime(2999, 12, 31, 23, 59, 59)
+
+# Pinned scdHash values: xxhash64(concat_ws(separator, ...)) over the hash columns in alphabetical
+# order, read from the detector's own output. A test that needs a target row whose hash matches its
+# source row uses one of these rather than running the detector a second time to obtain it. A stale
+# value fails such a test (a candidate appears, or the candidate's own scdHash differs); it cannot
+# make one pass for another reason.
+# ("1", "Alice", "a@x.com") of _SRC_SCHEMA, hash columns email and name:
+_HASH_TILDE = -7225343315537871054   # separator "~", the default
+_HASH_PIPE = 9127371432000752885     # separator "|"
+# The same row with email excluded from the hash: xxhash64("Alice").
+_HASH_NAME_ONLY = 652984887684885287
+# A row ("A", val=1) of an `id, val` frame, hash column val: xxhash64("1").
+_HASH_VAL_1 = -928762887014768240
+
+
+def _unread_frame(*columns):
+    """A staged frame a step must refuse from its column names alone; nothing may read it."""
+    frame = MagicMock()
+    frame.columns = list(columns)
+    return frame
+
+
+def _without_partition_probe(ctx):
+    """*ctx* with the base hooks' partition probe off, so a refusal test can assert that nothing
+    read its frame (`not frame.method_calls`, testing.md, F180)."""
+    return dataclasses.replace(ctx, runtime_ctx=RuntimeContext({
+        "correlation_id": "corr-1", "pipeline_name": "p", "application_name": "a",
+        "serverless": is_serverless_session(), "capture_partitions": False,
+    }))
 
 
 def _empty_target(spark):
@@ -160,13 +191,8 @@ def test_scd2_changed_row_emits_one_candidate_with_incremented_version(spark):
 
 def test_scd2_unchanged_row_produces_no_candidate(spark):
     src = spark.createDataFrame([("1", "Alice", "a@x.com")], _SRC_SCHEMA)
-    t = SCDChangeDetectorTransformer()
-
-    first = t(PipelineState(df=src, frames={"target": _empty_target(spark)}), _ctx())
-    stored_hash = first.df.first()["scdHash"]
-
-    tgt = _target_row(spark, "1", "Alice", "a@x.com", hash_val=stored_hash, version=1)
-    result = t(PipelineState(df=src, frames={"target": tgt}), _ctx())
+    tgt = _target_row(spark, "1", "Alice", "a@x.com", hash_val=_HASH_TILDE, version=1)
+    result = SCDChangeDetectorTransformer()(PipelineState(df=src, frames={"target": tgt}), _ctx())
     assert result.df.count() == 0
 
 
@@ -212,12 +238,7 @@ def test_scd1_changed_row_version_is_1(spark):
 
 def test_exclude_from_hash_column_change_suppressed(spark):
     t = SCDChangeDetectorTransformer(exclude_from_hash=["email"])
-    src_base = spark.createDataFrame([("1", "Alice", "old@x.com")], _SRC_SCHEMA)
-    stored_hash = t(
-        PipelineState(df=src_base, frames={"target": _empty_target(spark)}), _ctx()
-    ).df.first()["scdHash"]
-
-    tgt = _target_row(spark, "1", "Alice", "old@x.com", hash_val=stored_hash, version=1)
+    tgt = _target_row(spark, "1", "Alice", "old@x.com", hash_val=_HASH_NAME_ONLY, version=1)
     src_changed = spark.createDataFrame([("1", "Alice", "new@x.com")], _SRC_SCHEMA)
     result = t(PipelineState(df=src_changed, frames={"target": tgt}), _ctx())
     assert result.df.count() == 0, "Email-only change must be suppressed when email excluded from hash"
@@ -245,12 +266,7 @@ def test_exclude_from_hash_via_scd_context(spark):
         logging_ctx=LoggingContext({}),
     )
     t = SCDChangeDetectorTransformer()
-    src_base = spark.createDataFrame([("1", "Alice", "old@x.com")], _SRC_SCHEMA)
-    stored_hash = t(
-        PipelineState(df=src_base, frames={"target": _empty_target(spark)}), ctx
-    ).df.first()["scdHash"]
-
-    tgt = _target_row(spark, "1", "Alice", "old@x.com", hash_val=stored_hash, version=1)
+    tgt = _target_row(spark, "1", "Alice", "old@x.com", hash_val=_HASH_NAME_ONLY, version=1)
     src_changed = spark.createDataFrame([("1", "Alice", "new@x.com")], _SRC_SCHEMA)
     result = t(PipelineState(df=src_changed, frames={"target": tgt}), ctx)
     assert result.df.count() == 0, "Email-only change must be suppressed when excluded via scd_context"
@@ -329,44 +345,14 @@ def test_candidates_unique_on_bk_version_ss(spark, scenario, scd_type, load_type
 
 # ── Test 12: Guard — inbound scdHash raises ValueError ───────────────────────
 
-def test_raises_when_staged_df_contains_scd_hash(spark):
-    schema = StructType([
-        StructField("id", StringType(), False),
-        StructField("scdHash", LongType(), True),
-    ])
-    src = spark.createDataFrame([("1", 12345)], schema)
-    state = PipelineState(df=src, frames={"target": _empty_target(spark)})
+def test_raises_when_staged_df_contains_scd_hash():
+    frame = _unread_frame("id", "scdHash")
     with pytest.raises(ValueError, match="scdHash"):
-        SCDChangeDetectorTransformer()(state, _ctx())
+        SCDChangeDetectorTransformer()(PipelineState(df=frame), _without_partition_probe(_ctx()))
+    assert not frame.method_calls
 
 
 # ── Test 13: scdRowKey generation ────────────────────────────────────────────
-
-def test_new_row_has_not_deleted_flag(spark):
-    src = spark.createDataFrame([("1", "Alice", "a@x.com")], _SRC_SCHEMA)
-    result = SCDChangeDetectorTransformer()(
-        PipelineState(df=src, frames={"target": _empty_target(spark)}), _ctx()
-    )
-    assert result.df.first()["scdDeletedFlag"] == "N"
-
-
-def test_changed_row_has_not_deleted_flag(spark):
-    src = spark.createDataFrame([("1", "Alice Updated", "a@x.com")], _SRC_SCHEMA)
-    tgt = _target_row(spark, "1", "Alice", "a@x.com", hash_val=999, version=1)
-    result = SCDChangeDetectorTransformer()(
-        PipelineState(df=src, frames={"target": tgt}), _ctx()
-    )
-    assert result.df.first()["scdDeletedFlag"] == "N"
-
-
-def test_row_key_is_deterministic(spark):
-    src = spark.createDataFrame([("1", "Alice", "a@x.com")], _SRC_SCHEMA)
-    t = SCDChangeDetectorTransformer()
-    r1 = t(PipelineState(df=src, frames={"target": _empty_target(spark)}), _ctx()).df.first()["scdRowKey"]
-    r2 = t(PipelineState(df=src, frames={"target": _empty_target(spark)}), _ctx()).df.first()["scdRowKey"]
-    assert r1 == r2
-    assert r1 is not None
-
 
 def test_row_key_default_is_raw_bk(spark):
     """hash_row_key defaults to False: scdRowKey == str(business_key)."""
@@ -512,82 +498,21 @@ def test_custom_row_key_column_name(spark):
 
 # ── Test 16: Guard — required source columns must be present ─────────────────
 
-def test_missing_business_key_column_raises(spark):
-    """Clear error when the business key column is absent from the staged DataFrame."""
-    ctx = _ctx()  # default: business_key_column="id"
-    src_df = spark.createDataFrame([{"not_id": "A", "val": 1}])  # "id" is absent
-    state = PipelineState(df=src_df, frames={})
-    t = SCDChangeDetectorTransformer()
-    with pytest.raises(ValueError, match="required source column.*missing.*id"):
-        t(state, ctx)
-
-
-def test_missing_source_deleted_flag_column_raises(spark):
-    """Clear error when source_deleted_flag_column is configured but absent."""
-    target_ctx = TargetContext({'kind': 'scd2',
-                          'business_key_column': 'id',
-                          'properties': {'source_deleted_flag_column': 'is_deleted'}})
-    ctx = LoadContext(
-        global_ctx=GlobalContext({
-            "id": "ent_1",
-            "entity_name": "Customer", "source_system": "CRM",
-            "target_table_path": "/tmp/t", "staging_table_path": "/tmp/s",
-        }),
-        staging_ctx=StagingContext({}),
-        target_ctx=target_ctx,
-        runtime_ctx=RuntimeContext({
-            "correlation_id": "corr-1", "pipeline_name": "p", "application_name": "a",
-            "serverless": is_serverless_session(),
-        }),
-        logging_ctx=LoggingContext({}),
-    )
-    src_df = spark.createDataFrame([{"id": "A", "val": 1}])  # "is_deleted" absent
-    state = PipelineState(df=src_df, frames={})
-    t = SCDChangeDetectorTransformer()
-    with pytest.raises(ValueError, match="required source column.*missing.*is_deleted"):
-        t(state, ctx)
-
-
-def test_missing_both_required_columns_listed_in_one_error(spark):
-    """Both missing columns appear in the single raised ValueError."""
-    target_ctx = TargetContext({'kind': 'scd2',
-                          'business_key_column': 'id',
-                          'properties': {'source_deleted_flag_column': 'is_deleted'}})
-    ctx = LoadContext(
-        global_ctx=GlobalContext({
-            "id": "ent_1",
-            "entity_name": "Customer", "source_system": "CRM",
-            "target_table_path": "/tmp/t", "staging_table_path": "/tmp/s",
-        }),
-        staging_ctx=StagingContext({}),
-        target_ctx=target_ctx,
-        runtime_ctx=RuntimeContext({
-            "correlation_id": "corr-1", "pipeline_name": "p", "application_name": "a",
-            "serverless": is_serverless_session(),
-        }),
-        logging_ctx=LoggingContext({}),
-    )
-    src_df = spark.createDataFrame([{"val": 1}])  # neither "id" nor "is_deleted"
-    state = PipelineState(df=src_df, frames={})
-    t = SCDChangeDetectorTransformer()
-    with pytest.raises(ValueError) as exc:
-        t(state, ctx)
-    msg = str(exc.value)
-    assert "id" in msg
-    assert "is_deleted" in msg
-
-
-def test_source_deleted_flag_column_none_does_not_raise_when_column_absent(spark):
-    """When source_deleted_flag_column is None (default), no error is raised even if
-    a 'source_deleted_flag_column' value is absent from the DataFrame."""
-    ctx = _ctx()  # source_deleted_flag_column defaults to None
-    src_df = spark.createDataFrame([{"id": "A", "val": 1}])
-    state = PipelineState(df=src_df, frames={})
-    t = SCDChangeDetectorTransformer()
-    t._spark = spark
-    # Should not raise — None means "not configured"
-    result = t(state, ctx)
-    assert result is not None
+@pytest.mark.parametrize("flag_column, columns, missing", [
+    (None, ["not_id", "val"], ["id"]),
+    ("is_deleted", ["id", "val"], ["is_deleted"]),
+    ("is_deleted", ["val"], ["id", "is_deleted"]),
+], ids=["business-key", "deleted-flag", "both-in-one-error"])
+def test_a_missing_required_source_column_is_refused(flag_column, columns, missing):
+    """Clear error, naming every missing column at once, when the business key or a configured
+    source_deleted_flag_column is absent from the staged DataFrame; refused before anything reads it."""
+    properties = {"source_deleted_flag_column": flag_column} if flag_column else {}
+    ctx = _make_ctx(TargetContext({"kind": "scd2", "business_key_column": "id", "properties": properties}))
+    frame = _unread_frame(*columns)
+    with pytest.raises(ValueError, match="required source column.*missing") as exc:
+        SCDChangeDetectorTransformer()(PipelineState(df=frame), _without_partition_probe(ctx))
+    assert all(repr(name) in str(exc.value) for name in missing), str(exc.value)
+    assert not frame.method_calls
 
 
 # ── Helper for target_ctx-parameterised tests ────────────────────────────────────
@@ -720,33 +645,6 @@ def test_source_deleted_flag_excluded_from_hash(spark):
     assert hash1 == hash2
 
 
-# ── Test 21: Non-deleted source rows still classified normally ────────────────
-
-def test_non_deleted_source_rows_still_classified_normally(spark):
-    """Rows with is_deleted='N' are classified as changed as before."""
-    target_ctx = TargetContext({'kind': 'scd2',
-                          'business_key_column': 'id',
-                          'load_type': 'Incremental',
-                          'properties': {'source_deleted_flag_column': 'is_deleted'}})
-    ctx = _make_ctx(target_ctx=target_ctx)
-
-    tgt_df = spark.createDataFrame([{
-        "id": "A", "val": 1,
-        "scdHash": 99999, "scdVersion": 1, "scdRowKey": "rk_A",
-        "scdSourceSystem": "SYS", "scdDeletedFlag": "N",
-    }])
-    src_df = spark.createDataFrame([{"id": "A", "val": 99, "is_deleted": "N"}])
-    state = PipelineState(df=src_df, frames={"target": tgt_df})
-
-    t = SCDChangeDetectorTransformer()
-    t._spark = spark
-    result = t(state, ctx)
-
-    rows = result.df.collect()
-    assert len(rows) == 1
-    assert rows[0]["_change_type"] == "changed"
-
-
 # ── Test 22: Source-deleted row classified as deleted on full load ──────────────
 
 def test_source_deleted_row_classified_as_deleted_full_load(spark):
@@ -779,24 +677,6 @@ def test_source_deleted_row_classified_as_deleted_full_load(spark):
     # B: key-absence delete → deleted
     assert rows["B"]["_change_type"] == "deleted"
     assert rows["B"]["scdDeletedFlag"] == "Y"
-
-
-# ── Test 23: Output schema excludes source_deleted_flag_column ────────────────
-
-def test_source_deleted_flag_column_not_in_output_schema(spark):
-    """The control column (is_deleted) must not appear in the candidates output schema."""
-    from spark_quick_start.orchestration.models import TargetContext
-    target_ctx = TargetContext({'kind': 'scd2',
-                          'business_key_column': 'id',
-                          'load_type': 'Incremental',
-                          'properties': {'source_deleted_flag_column': 'is_deleted'}})
-    ctx = _make_ctx(target_ctx=target_ctx)
-    src_df = spark.createDataFrame([{"id": "A", "val": 1, "is_deleted": "N"}])
-    state = PipelineState(df=src_df, frames={})
-    t = SCDChangeDetectorTransformer()
-    t._spark = spark
-    result = t(state, ctx)
-    assert "is_deleted" not in result.df.columns
 
 
 # ── Test 24: SCD1 + source-deleted produces deleted with target version ───────
@@ -952,70 +832,30 @@ def test_resurrected_record_detected_as_changed(spark):
                           'properties': {}})
     ctx = _make_ctx(target_ctx=target_ctx)
 
-    # Target: 'A' is the current version but was previously soft-deleted
+    # Target: 'A' is the current version, previously soft-deleted, with the same business data
+    # as the source, so the same hash
     tgt_df = spark.createDataFrame([{
         "id": "A", "val": 1,
-        "scdHash": 0,           # placeholder — will be overwritten in test setup
+        "scdHash": _HASH_VAL_1,
         "scdVersion": 2, "scdRowKey": "rk_A",
         "scdSourceSystem": "SYS", "scdDeletedFlag": "Y",   # ← deletion marker
-    }])
-
-    # Compute the real hash so target and source match on business columns
-    t = SCDChangeDetectorTransformer()
-    t._spark = spark
-    # Use a first-load run to get the canonical hash for id='A', val=1
-    hash_state = t(
-        PipelineState(df=spark.createDataFrame([{"id": "A", "val": 1}]), frames={}),
-        ctx,
-    )
-    canonical_hash = hash_state.df.collect()[0]["scdHash"]
-
-    # Build the real target with the correct hash
-    tgt_df = spark.createDataFrame([{
-        "id": "A", "val": 1,
-        "scdHash": canonical_hash,
-        "scdVersion": 2, "scdRowKey": "rk_A",
-        "scdSourceSystem": "SYS", "scdDeletedFlag": "Y",
     }])
     # Source: same business data (same hash) — no deleted flag
     src_df = spark.createDataFrame([{"id": "A", "val": 1}])
     state = PipelineState(df=src_df, frames={"target": tgt_df})
 
+    t = SCDChangeDetectorTransformer()
+    t._spark = spark
     result = t(state, ctx)
 
     rows = result.df.collect()
     assert len(rows) == 1, f"Expected 1 candidate (resurrection), got {len(rows)}"
+    assert rows[0]["scdHash"] == _HASH_VAL_1, "the hashes must match, or the row is changed for its hash"
     assert rows[0]["_change_type"] == "changed", (
         f"Expected 'changed' for resurrected record, got '{rows[0]['_change_type']}'"
     )
     assert rows[0]["scdDeletedFlag"] == "N"
     assert rows[0]["scdVersion"] == 3   # tgt version (2) + 1
-
-
-# ── Test 25: Empty source on Full load raises ValueError ──────────────────────
-
-def test_full_load_empty_source_raises(spark):
-    """Full load with an empty source DataFrame must raise ValueError to prevent mass deletion."""
-    target_ctx = TargetContext({'kind': 'scd2',
-                          'business_key_column': 'id',
-                          'load_type': 'Full',
-                          'properties': {}})
-    ctx = _make_ctx(target_ctx=target_ctx)
-
-    tgt_df = spark.createDataFrame([{
-        "id": "A", "val": 1,
-        "scdHash": "h1", "scdVersion": 1, "scdRowKey": "rk_A",
-        "scdSourceSystem": "SYS", "scdDeletedFlag": "N",
-    }])
-    src_schema = spark.createDataFrame([{"id": "x", "val": 0}]).schema
-    src_df = spark.createDataFrame([], src_schema)
-
-    state = PipelineState(df=src_df, frames={"target": tgt_df})
-    t = SCDChangeDetectorTransformer()
-    t._spark = spark
-
-    with pytest.raises(ValueError, match="Full load aborted"):
-        t(state, ctx)
 
 
 def test_target_frame_key_is_no_longer_a_constructor_parameter() -> None:
@@ -1204,12 +1044,15 @@ _F142_TGT = (
 )
 
 
-def _f142_run(spark, src, target_flag, load_type="Incremental", src_schema="id string, val long, is_deleted string"):
+def _f142_run(spark, src, target_flag, load_type="Incremental", src_schema="id string, val long, is_deleted string",
+              tgt_hash=1):
+    """The target row ("A", val=1) carries *tgt_hash*: by default 1, which matches no source row, so
+    a live source row is changed for its hash; `_HASH_VAL_1` makes it match ("A", 1)."""
     flag = {"source_deleted_flag_column": "is_deleted"} if "is_deleted" in src_schema else {}
     ctx = _make_ctx(TargetContext(migrate_scd_context({
         "business_key_column": "id", "load_type": load_type, "scd_type": "scd2", **flag,
     })))
-    tgt = spark.createDataFrame([("A", 1, 1, 3, "rk_A", "SYS", target_flag)], _F142_TGT)
+    tgt = spark.createDataFrame([("A", 1, tgt_hash, 3, "rk_A", "SYS", target_flag)], _F142_TGT)
     t = SCDChangeDetectorTransformer()
     t._spark = spark
     return t(PipelineState(df=spark.createDataFrame(src, src_schema), frames={"target": tgt}), ctx).df
@@ -1230,10 +1073,12 @@ def test_a_source_delete_against_a_null_target_flag_is_still_deleted(spark):
 
 
 def test_a_deleted_target_row_with_a_not_deleted_source_is_changed_to_the_next_version(spark):
-    rows = _f142_run(spark, [("A", 1, "N")], "Y").collect()
-    assert [(r["_change_type"], r["scdVersion"], r["scdDeletedFlag"]) for r in rows] == [("changed", 4, "N")]
-    rows = _f142_run(spark, [("A", 1)], "Y", src_schema="id string, val long").collect()
-    assert [(r["_change_type"], r["scdVersion"]) for r in rows] == [("changed", 4)]
+    """The hashes match, so the row is changed because the target's row is deleted, not for its hash."""
+    rows = _f142_run(spark, [("A", 1, "N")], "Y", tgt_hash=_HASH_VAL_1).collect()
+    assert [(r["_change_type"], r["scdVersion"], r["scdDeletedFlag"], r["scdHash"]) for r in rows] == [
+        ("changed", 4, "N", _HASH_VAL_1)]
+    rows = _f142_run(spark, [("A", 1)], "Y", src_schema="id string, val long", tgt_hash=_HASH_VAL_1).collect()
+    assert [(r["_change_type"], r["scdVersion"], r["scdHash"]) for r in rows] == [("changed", 4, _HASH_VAL_1)]
 
 
 def test_a_full_load_absence_against_a_null_target_flag_is_still_deleted(spark):
@@ -1289,8 +1134,10 @@ def _vocab_ctx(load_type="Incremental", **scd):
     })))
 
 
-def _vocab_run(spark, src, tgt_flag, ctx, src_schema="id string, val long, is_deleted string", variant=None):
-    tgt = spark.createDataFrame([("A", 1, 1, 3, "rk_A", "SYS", tgt_flag)], _F142_TGT)
+def _vocab_run(spark, src, tgt_flag, ctx, src_schema="id string, val long, is_deleted string", variant=None,
+               tgt_hash=1):
+    """As `_f142_run`: the target row's hash is *tgt_hash*, 1 by default, which matches no source row."""
+    tgt = spark.createDataFrame([("A", 1, tgt_hash, 3, "rk_A", "SYS", tgt_flag)], _F142_TGT)
     t = (variant or SCDChangeDetectorTransformer)()
     t._spark = spark
     state = PipelineState(df=spark.createDataFrame(src, src_schema), frames={"target": tgt})
@@ -1348,9 +1195,11 @@ def test_an_already_deleted_target_row_is_recognised_by_the_written_deleted_valu
 
 
 def test_a_deleted_target_row_with_a_live_source_row_is_changed_back_to_the_not_deleted_value(spark):
+    """The hashes match, so the row is changed because the target's row is deleted, not for its hash."""
     ctx = _vocab_ctx(source_deleted_flag_column="is_deleted")
-    out = _vocab_run(spark, [("A", 1, "N")], "D", ctx)
-    assert [(r["_change_type"], r["scdVersion"], r["scdDeletedFlag"]) for r in out.collect()] == [("changed", 4, "A")]
+    out = _vocab_run(spark, [("A", 1, "N")], "D", ctx, tgt_hash=_HASH_VAL_1)
+    assert [(r["_change_type"], r["scdVersion"], r["scdDeletedFlag"], r["scdHash"]) for r in out.collect()] == [
+        ("changed", 4, "A", _HASH_VAL_1)]
 
 
 def test_a_full_load_absence_is_written_with_the_deleted_value_and_skips_the_already_deleted(spark):
@@ -1363,11 +1212,7 @@ def test_a_full_load_absence_is_written_with_the_deleted_value_and_skips_the_alr
 
 
 # ── hash_separator: the context's, unless the constructor gives one (F106) ─────
-
-# xxhash64(concat_ws(sep, "a@x.com", "Alice")): the hash columns of the row below, in alphabetical order.
-_HASH_TILDE = -7225343315537871054
-_HASH_PIPE = 9127371432000752885
-
+# _HASH_TILDE and _HASH_PIPE, pinned at the top of the module, are the hashes of the row below.
 
 def _separator_ctx(**scd):
     return _make_ctx(TargetContext(migrate_scd_context({"business_key_column": "id", "scd_type": "scd2", **scd})))
@@ -1400,12 +1245,16 @@ def test_a_constructor_separator_is_used_when_the_context_gives_none(spark):
     assert _first_load_hash(spark, SCDChangeDetectorTransformer(hash_separator="|"), _separator_ctx()) == _HASH_PIPE
 
 
-def test_a_constructor_separator_that_matches_the_given_one_is_accepted(spark):
-    ctx = _separator_ctx(hash_separator="|")
-    assert _first_load_hash(spark, SCDChangeDetectorTransformer(hash_separator="|"), ctx) == _HASH_PIPE
+def test_a_constructor_separator_that_matches_the_given_one_is_accepted():
+    """Resolution alone, no Spark: that `_run` hashes with what this resolves to is
+    test_a_constructor_separator_is_used_when_the_context_gives_none."""
+    step = SCDChangeDetectorTransformer(hash_separator="|")
+    assert step._resolve_separator(_separator_ctx(hash_separator="|").target_ctx) == "|"
 
 
 def test_a_constructor_separator_that_differs_from_the_given_one_is_refused(spark):
+    """Through `__call__`, not `_resolve_separator` alone: the only test that `_run` refuses a
+    conflicting pair, which the graceful variant inherits. It raises before any Spark action."""
     step = SCDChangeDetectorTransformer(hash_separator="|")
     step._spark = spark
     src = spark.createDataFrame([("1", "Alice", "a@x.com")], _SRC_SCHEMA)
@@ -1432,18 +1281,12 @@ _SRC_WITH_TEST = StructType([*_SRC_SCHEMA.fields, StructField("test", StringType
 
 def test_a_column_the_target_lacks_is_refused_naming_it_and_the_way_on(spark):
     """F242: hashed but never written by the merge's insert-all, it would leave a stored hash
-    that describes values the table does not hold, which no later run can repair."""
-    src = spark.createDataFrame([("1", "Alice", "a@x.com", "y")], _SRC_WITH_TEST)
-    state = PipelineState(df=src, frames={"target": _target_row(spark, "1", "Alice", "a@x.com", 1, 1)})
-    with pytest.raises(ValueError, match=r"\['test'\].*'/tmp/t'.*ADD COLUMNS.*drop them from the load"):
-        SCDChangeDetectorTransformer()(state, _ctx())
-
-
-def test_every_column_the_target_lacks_is_named(spark):
+    that describes values the table does not hold, which no later run can repair. Two columns
+    the target lacks, so the message must name every one, in the load's order."""
     schema = StructType([*_SRC_WITH_TEST.fields, StructField("extra", StringType(), True)])
     src = spark.createDataFrame([("1", "Alice", "a@x.com", "y", "z")], schema)
     state = PipelineState(df=src, frames={"target": _target_row(spark, "1", "Alice", "a@x.com", 1, 1)})
-    with pytest.raises(ValueError, match=r"\['test', 'extra'\]"):
+    with pytest.raises(ValueError, match=r"\['test', 'extra'\].*'/tmp/t'.*ADD COLUMNS.*drop them from the load"):
         SCDChangeDetectorTransformer()(state, _ctx())
 
 

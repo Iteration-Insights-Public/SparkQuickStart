@@ -55,14 +55,15 @@ check_signed_in() {
 }
 
 # fab job run waits, and exits 1 on a failed run but 0 on a timeout or a cancelled one, so
-# success is read from its own "completed" line rather than from the exit code alone.
+# success is read from its own "completed" line rather than from the exit code alone. fab 1.9.0
+# prints that line's quotes HTML-escaped, as &#x27;, so either form is accepted.
 run_notebook() {
   local notebook="$1" log
   shift
   log="$(mktemp)"
   echo "running $notebook $*"
   fab job run "$WS_PATH/$notebook.Notebook" "$@" --timeout 10800 2>&1 | tee "$log"
-  if ! grep -q "Job instance '[^']*' completed" "$log"; then
+  if ! grep -qE "Job instance ('|&#x27;)[0-9a-fA-F-]+('|&#x27;) completed" "$log"; then
     rm -f "$log"
     echo "$notebook did not complete; see its run in the workspace's Monitor hub" >&2
     exit 1

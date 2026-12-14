@@ -147,52 +147,8 @@ def _strategy_ctx(strategy: str, *, serverless: bool = False) -> LoadContext:
     )
 
 
-def test_cache_strategy_persists_and_writes_no_scratch_table(spark):
-    df = spark.createDataFrame([(1,), (2,)], "k int")
-    adapter = MockPlatformAdapter()
-    t = MaterializeFrameTransformer()
-    t._spark, t._adapter = spark, adapter
-    result = t(PipelineState(df=MagicMock(), frames={"target": df}), _strategy_ctx("cache"))
-    out = result.frames["target"]
-    try:
-        assert out.is_cached
-        assert any(c is out for c in result.cached)
-        assert adapter.write_delta_overwrite_calls == []
-        assert adapter.read_delta_calls == []
-        assert adapter.drop_delta_calls == []
-    finally:
-        out.unpersist()
-
-
-def test_cache_strategy_unpersists_and_reraises_when_the_fill_fails(spark, monkeypatch):
-    from pyspark.sql import DataFrame
-
-    df = spark.createDataFrame([(1,)], "k int")
-    t = MaterializeFrameTransformer()
-    t._spark, t._adapter = spark, MockPlatformAdapter()
-
-    def _boom(self):
-        raise RuntimeError("fill failed")
-
-    monkeypatch.setattr(DataFrame, "count", _boom)
-    with pytest.raises(RuntimeError, match="fill failed"):
-        t(PipelineState(df=MagicMock(), frames={"target": df}), _strategy_ctx("cache"))
-    assert not df.is_cached
-
-
-def test_cache_strategy_on_serverless_falls_back_to_the_delta_round_trip():
-    materialized = MagicMock()
-    adapter = MockPlatformAdapter(delta_read_result=materialized)
-    logger = MagicMock()
-    df = MagicMock()
-    t = MaterializeFrameTransformer()
-    t._spark, t._adapter, t._logger = MagicMock(), adapter, logger
-    result = t(PipelineState(df=MagicMock(), frames={"target": df}), _strategy_ctx("cache", serverless=True))
-    assert result.frames["target"] is materialized
-    assert len(adapter.write_delta_overwrite_calls) == 1
-    df.persist.assert_not_called()
-    msgs = [c.args[0] for c in logger.info.call_args_list]
-    assert sum("materialize_strategy" in m and "serverless" in m for m in msgs) == 1
+# The cache-strategy tests cover this class too: test_materialize_transformer.py, parametrized over the
+# slot each class materializes.
 
 
 def test_scratch_table_is_none_under_the_cache_strategy_and_named_otherwise():

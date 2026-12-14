@@ -29,8 +29,11 @@ measured production pain; do not undo them casually.
    `runtime_context.capture_partitions` / `capture_row_counts` / `capture_plans`.
 5. **Destructive operations are guarded, never best-effort.** `drop_delta()` refuses a
    path that exists but is not a Delta table, and it is also what clears a staging
-   notebook's table before the write (F238). Identifiers interpolated into DDL go through `_quote_uc_name()` (strict 1–3 part
-   name, backtick-quoted). Never build SQL by f-string without that.
+   notebook's table before the write (F238). Identifiers interpolated into DDL go through the
+   adapter's `_table_reference()`, a strict per-platform name grammar, every part backtick-quoted:
+   1–3 plain parts by default, and on Fabric 1–4 with a part allowed backtick-quoted printable ASCII
+   (F272). A caller outside the adapters asks `check_table_reference()` and never holds the SQL
+   text. Never build SQL by f-string without that.
 6. Timestamps written to Delta are timezone-aware UTC `datetime` objects passed to
    `F.lit()` — never naive, never session-timezone dependent.
 7. Concurrency conflicts retry through `run_with_delta_retry`, which re-raises anything

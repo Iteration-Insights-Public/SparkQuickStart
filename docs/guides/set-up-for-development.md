@@ -53,7 +53,7 @@ are for macOS and Linux shells.
    runs them again.
 
    ```bash
-   pytest tests/integration -n 6 --dist loadfile --no-cov
+   pytest tests/integration -n 6 --dist worksteal --no-cov
    ```
 
 4. **Run the gates before you commit**, in this order; each must pass. The first run of a Spark
@@ -62,15 +62,16 @@ are for macOS and Linux shells.
 
    ```bash
    ruff check src tests
-   SQS_FAIL_ON_SKIP=1 pytest tests/unit -n 6 --dist loadfile -rs
-   SQS_FAIL_ON_SKIP=1 pytest tests/integration -n 6 --dist loadfile --no-cov -rs
+   SQS_FAIL_ON_SKIP=1 pytest tests/unit -n 6 --dist worksteal -rs
+   SQS_FAIL_ON_SKIP=1 pytest tests/integration -n 6 --dist worksteal --no-cov -rs
    SQS_FAIL_ON_SKIP=1 pytest tests/architecture --no-cov -rs
    python scripts/mypy_baseline.py
    python scripts/check_mermaid.py
    ```
 
-   `-n 6` starts six workers, each its own Spark session of about 1.5 GB; `--dist loadfile` keeps a
-   test module on one worker. Measured: going from 4 to 6 workers took the unit and integration
+   `-n 6` starts six workers, each its own Spark session of about 1.5 GB. `--dist worksteal` lets a
+   worker that runs out of tests take some from a busy one, so one long test file does not hold up
+   the run. Measured: going from 4 to 6 workers took the unit and integration
    suites from 219 s to 199 s on 12 cores, and more workers add JVMs for little gain. CI uses
    `-n auto`, which follows the runner's CPUs (2 on the private `ubuntu-latest` today, more on a
    larger runner). The architecture suite runs serially, because xdist cannot carry it. The unit
@@ -101,7 +102,7 @@ are for macOS and Linux shells.
 
    ```bash
    docker build -t spark-quick-start-test .
-   docker run --rm --network none -e SQS_FAIL_ON_SKIP=1 spark-quick-start-test "python3 -m pytest /app/tests/unit -n auto --dist loadfile -rs && python3 -m pytest /app/tests/integration -n auto --dist loadfile --no-cov -rs && python3 -m pytest /app/tests/architecture --no-cov -rs"
+   docker run --rm --network none -e SQS_FAIL_ON_SKIP=1 spark-quick-start-test "python3 -m pytest /app/tests/unit -n auto --dist worksteal -rs && python3 -m pytest /app/tests/integration -n auto --dist worksteal --no-cov -rs && python3 -m pytest /app/tests/architecture --no-cov -rs"
    ```
 
 ## Check it worked

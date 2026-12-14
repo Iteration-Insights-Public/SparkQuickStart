@@ -38,20 +38,36 @@ def _make_ctx():
     )
 
 
-def test_source_transformer_is_instance_of_base():
-    class MySource(SourceTransformer):
-        def _produce(self, ctx) -> PipelineState:
-            return None  # never called
+def _minimal(kind, frame):
+    """A minimal step of *kind* over *frame*: (the step, a call that runs it, the state it must
+    return). The source half sets the SCD columns its produce() validates. One table for the
+    source/process pairs that only differ by base class."""
+    state = PipelineState(df=frame)
+    if kind == "source":
+        frame.columns = ["id", "scdDeletedFlag"]
 
-    assert isinstance(MySource(), _TransformerBase)
+        class MySource(SourceTransformer):
+            def _produce(self, ctx) -> PipelineState:
+                return state
 
+        step = MySource()
+        return step, lambda: step.produce(_make_ctx()), state
 
-def test_process_transformer_is_instance_of_base():
     class MyProcess(ProcessTransformer):
-        def _run(self, state, ctx) -> PipelineState:
+        def _run(self, state: PipelineState, ctx) -> PipelineState:
             return state
 
-    assert isinstance(MyProcess(), _TransformerBase)
+    step = MyProcess()
+    return step, lambda: step(state, _make_ctx()), state
+
+
+_EITHER_KIND = pytest.mark.parametrize("kind", ["source", "process"])
+
+
+@_EITHER_KIND
+def test_a_transformer_is_an_instance_of_the_base(kind):
+    step, _, _ = _minimal(kind, MagicMock())
+    assert isinstance(step, _TransformerBase)
 
 
 def test_source_transformer_lifecycle_order():
@@ -79,37 +95,25 @@ def test_source_transformer_lifecycle_order():
     only_partition_probe(frame)
 
 
-def test_source_transformer_default_hooks_log_transformer_name():
-    mock_logger = MagicMock()
-
+@_EITHER_KIND
+def test_the_default_hooks_log_the_transformer_name(kind):
     frame = MagicMock()
-    frame.columns = ["id", "scdDeletedFlag"]
+    step, run, _ = _minimal(kind, frame)
+    step._logger = MagicMock()
+    run()
 
-    class MySource(SourceTransformer):
-        def _produce(self, ctx) -> PipelineState:
-            return PipelineState(df=frame)
-
-    t = MySource()
-    t._logger = mock_logger
-    t.produce(_make_ctx())
-
-    calls = mock_logger.info.call_args_list
-    assert any(c.kwargs.get("tags", {}).get("event") == "start" and c.kwargs.get("tags", {}).get("transformer") == "MySource" for c in calls)
-    assert any(c.kwargs.get("tags", {}).get("event") == "end" and c.kwargs.get("tags", {}).get("transformer") == "MySource" for c in calls)
+    calls = step._logger.info.call_args_list
+    for event in ("start", "end"):
+        assert any(c.kwargs.get("tags", {}).get("event") == event
+                   and c.kwargs.get("tags", {}).get("transformer") == type(step).__name__ for c in calls), event
     only_partition_probe(frame)
 
 
-def test_source_transformer_hooks_silent_without_logger():
+@_EITHER_KIND
+def test_the_hooks_are_silent_without_a_logger(kind):
     frame = MagicMock()
-    frame.columns = ["id", "scdDeletedFlag"]
-
-    class MySource(SourceTransformer):
-        def _produce(self, ctx) -> PipelineState:
-            return PipelineState(df=frame)
-
-    t = MySource()
-    result = t.produce(_make_ctx())
-    assert isinstance(result, PipelineState)
+    step, run, state = _minimal(kind, frame)  # _logger is None by default
+    assert run() is state
     only_partition_probe(frame)
 
 
@@ -119,14 +123,10 @@ def test_load_context_is_frozen():
         ctx.global_ctx = MagicMock()  # type: ignore
 
 
-def test_source_transformer_is_abstract():
+@pytest.mark.parametrize("base", [SourceTransformer, ProcessTransformer])
+def test_the_base_classes_are_abstract(base):
     with pytest.raises(TypeError):
-        SourceTransformer()  # type: ignore
-
-
-def test_process_transformer_is_abstract():
-    with pytest.raises(TypeError):
-        ProcessTransformer()  # type: ignore
+        base()  # type: ignore[abstract]
 
 
 def test_concrete_source_transformer_returns_pipeline_state():
@@ -292,38 +292,6 @@ def test_process_transformer_lifecycle_order():
     state = PipelineState(df=frame)
     t(state, _make_ctx())
     assert calls == ["before", "run", "after"]
-    only_partition_probe(frame)
-
-
-def test_process_transformer_default_hooks_log_transformer_name():
-    mock_logger = MagicMock()
-
-    class MyProcess(ProcessTransformer):
-        def _run(self, state: PipelineState, ctx) -> PipelineState:
-            return state
-
-    t = MyProcess()
-    t._logger = mock_logger
-    frame = MagicMock()
-    state = PipelineState(df=frame)
-    t(state, _make_ctx())
-
-    calls = [str(c) for c in mock_logger.info.call_args_list]
-    assert any("MyProcess" in c and "start" in c for c in calls)
-    assert any("MyProcess" in c and "end" in c for c in calls)
-    only_partition_probe(frame)
-
-
-def test_process_transformer_hooks_silent_without_logger():
-    class MyProcess(ProcessTransformer):
-        def _run(self, state: PipelineState, ctx) -> PipelineState:
-            return state
-
-    t = MyProcess()  # _logger is None by default
-    frame = MagicMock()
-    state = PipelineState(df=frame)
-    result = t(state, _make_ctx())
-    assert result is state
     only_partition_probe(frame)
 
 
@@ -647,30 +615,6 @@ def _slow_partitions_df(seconds: float, partitions: int = 7):
     return df
 
 
-def test_duration_ms_includes_the_measurement_cost():
-    """Regression: duration_ms used to be read before the measurement block.
-
-    A stage whose partition count changed 16 -> 98 spent 117s inside
-    _safe_num_partitions() materialising an AQE shuffle and reported 120s for
-    a 238s stage. duration_ms must cover the same span as the start/end log
-    timestamps, instrumentation included.
-    """
-    mock_logger = MagicMock()
-    df_out = _slow_partitions_df(0.20)
-
-    class MyProcess(ProcessTransformer):
-        def _run(self, state: PipelineState, ctx) -> PipelineState:
-            return state.with_df(df_out)
-
-    t = MyProcess()
-    t._logger = mock_logger
-    t(PipelineState(df=MagicMock()), _make_ctx())
-
-    calls = mock_logger.info.call_args_list
-    duration_ms = _metric_value(calls, "duration_ms")
-    assert duration_ms >= 200, f"measurement cost excluded from duration_ms: {duration_ms}"
-
-
 def test_measure_ms_never_exceeds_the_duration_that_contains_it():
     """measure_ms is a part of duration_ms, so it can never be larger — F14.
 
@@ -717,7 +661,14 @@ def test_measure_ms_never_exceeds_the_duration_that_contains_it():
 
 
 def test_measure_ms_reports_the_instrumentation_cost():
-    """The measurement cost is attributable, not merely folded into duration_ms."""
+    """The measurement cost is attributable, not merely folded into duration_ms, and duration_ms
+    includes it.
+
+    Regression: duration_ms used to be read before the measurement block. A stage whose partition
+    count changed 16 -> 98 spent 117s inside _safe_num_partitions() materialising an AQE shuffle
+    and reported 120s for a 238s stage. duration_ms must cover the same span as the start/end log
+    timestamps, instrumentation included.
+    """
     mock_logger = MagicMock()
     df_out = _slow_partitions_df(0.20)
 
@@ -732,6 +683,7 @@ def test_measure_ms_reports_the_instrumentation_cost():
     calls = mock_logger.info.call_args_list
     measure_ms = _metric_value(calls, "measure_ms")
     duration_ms = _metric_value(calls, "duration_ms")
+    assert duration_ms >= 200, f"measurement cost excluded from duration_ms: {duration_ms}"
     assert measure_ms >= 200
     assert measure_ms <= duration_ms
 

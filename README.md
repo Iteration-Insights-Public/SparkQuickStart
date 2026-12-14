@@ -6,7 +6,7 @@ orchestration, SCD handling, logging and platform plumbing for every table, you 
 load in a JSON load context and run it through one tested pipeline, the same on both platforms.
 
 > **Project status: Public Preview / Beta.** The framework is actively used and developed, but its
-> API may change before 1.0. Pin a commit rather than tracking `main`.
+> API may change before 1.0. Pin a version, its `v<version>` tag, rather than tracking `main`.
 
 ## Why Spark Quick Start
 
@@ -130,14 +130,16 @@ execution. There is no wheel and no SLA for it.
 
 The public repository,
 [Iteration-Insights-Public/SparkQuickStart](https://github.com/Iteration-Insights-Public/SparkQuickStart),
-publishes source only, with no release builds yet. Install from it pinned to a commit, so a
-later publication cannot change what you run. Replace `<commit>` with a commit SHA from its
-history:
+publishes source only, with no release builds yet. Install from it pinned to a version, so a
+later publication cannot change what you run. Each published version is tagged `v<version>`
+there; the versions are in the [changelog](CHANGELOG.md):
 
 ```bash
 # Fabric or Databricks: in a %pip cell (the runtime needs outbound access to GitHub)
-pip install "spark_quick_start @ git+https://github.com/Iteration-Insights-Public/SparkQuickStart@<commit>"
+pip install "spark_quick_start @ git+https://github.com/Iteration-Insights-Public/SparkQuickStart@v<version>"
 ```
+
+A publication from before the tags existed has none: pin its commit SHA in place of `v<version>`.
 
 The library needs Python 3.11 or later (`requires-python = ">=3.11"` in `pyproject.toml`) and
 PySpark; it has no other mandatory dependency.
@@ -197,7 +199,7 @@ To try a complete project, deploy a reference design: the
 
 ## Project status and releases
 
-The project is a Public Preview / Beta: the API may change before 1.0, so pin a commit. What
+The project is a Public Preview / Beta: the API may change before 1.0, so pin a version. What
 changed in each version is in the [changelog](CHANGELOG.md).
 
 

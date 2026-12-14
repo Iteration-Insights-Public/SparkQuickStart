@@ -40,13 +40,8 @@ _VIEW = "dqd_source_reads_view"
 
 
 @pytest.fixture(autouse=True)
-def _require_working_delta(spark, tmp_path_factory):
-    pytest.importorskip("delta", reason="delta-spark not installed")
-    probe = str(tmp_path_factory.mktemp("delta_probe") / "t")
-    try:
-        spark.range(1).write.format("delta").mode("overwrite").save(probe)
-    except Exception as exc:  # pragma: no cover — environment-dependent
-        pytest.skip(f"Delta not usable in this Spark session: {type(exc).__name__}")
+def _require_working_delta(require_working_delta):
+    """Skip unless Delta works here; probed once per worker by `require_working_delta` in tests/conftest.py."""
 
 
 def _context(root, *, with_hwm, eager=False, hwm_value="0"):
@@ -91,20 +86,34 @@ def _pipeline(spark, root, *, with_hwm, guard, materialize, eager=False, hwm_val
 
 
 def _source_reads(spark, root, *, with_hwm, guard=True, materialize=False, later=False, eager=False):
-    """Run a load of the view and return (result, physical scans of the source's rows).
+    """Run a load of the view and return (result, physical scans of the source's rows, the scans of
+    the first load a later load runs before it, or None on a first load).
 
-    A later load runs a first one without counting, then changes every row's `val` and runs the
-    shape under test over the existing target: every key is changed, so the merge closes and
+    A later load first runs the shape without hwm_context, then changes every row's `val` and runs
+    the shape under test over the existing target: every key is changed, so the merge closes and
     inserts versions.
     """
+    first_reads = None
     if later:
-        _publish_source(spark, 1)
+        first_accumulator = _publish_source(spark, 1)
         first = _pipeline(spark, root, with_hwm=False, guard=guard, materialize=materialize, eager=eager).run()
         assert first.status == "success", first.error_details
+        first_reads = first_accumulator.value
     accumulator = _publish_source(spark, 2 if later else 1)
     result = _pipeline(spark, root, with_hwm=with_hwm, guard=guard, materialize=materialize, eager=eager).run()
     spark.catalog.dropTempView(_VIEW)
-    return result, accumulator.value
+    return result, accumulator.value, first_reads
+
+
+def _assert_the_counts(result, *, with_hwm):
+    """The counts of every load here, measured, whatever reads it took: each key inserted once (a
+    later load closes every key and inserts a version) and, under hwm_context, every row counted and
+    the watermark the highest `seq`. Without hwm_context the DQD measures no count and the watermark
+    is the writer's, so neither is asserted."""
+    assert result.metrics["inserted_count"] == _ROWS
+    if with_hwm:
+        assert result.metrics["source_count"] == _ROWS
+        assert result.metrics["hwm_value_after"] == str(_ROWS)
 
 
 # (with_hwm, guard, materialize) -> scans of the source, on a first load and on a later one
@@ -142,37 +151,42 @@ def pinned_merge_source(spark):
         spark.conf.set(key, previous)
 
 
-@pytest.mark.parametrize("later", [False, True], ids=["first-load", "later-load"])
-@pytest.mark.parametrize("shape", list(_SCANS), ids=list(_IDS.values()))
+# A later load's first load is its shape without hwm_context, so it is the first-load case of a shape
+# without a watermark, and every later case checks its first load against that shape's count. A
+# shape without a watermark therefore runs once, as a later load; a shape with one keeps its own
+# first-load case, the only first load that runs under hwm_context.
+_SCAN_CASES = [(shape, later) for shape in _SCANS for later in ((False, True) if shape[0] else (True,))]
+
+
+@pytest.mark.parametrize("shape, later", _SCAN_CASES,
+                         ids=[f"{_IDS[shape]}-{'later' if later else 'first'}-load" for shape, later in _SCAN_CASES])
 def test_the_scans_of_a_dqd_source(spark, tmp_path, pinned_merge_source, shape, later):
     with_hwm, guard, materialize = shape
-    result, reads = _source_reads(spark, tmp_path, with_hwm=with_hwm, guard=guard, materialize=materialize,
-                                  later=later)
+    result, reads, first_reads = _source_reads(spark, tmp_path, with_hwm=with_hwm, guard=guard,
+                                               materialize=materialize, later=later)
     assert result.status == "success", result.error_details
     assert reads == _SCANS[shape][int(later)] * _ROWS
+    if later:
+        assert first_reads == _SCANS[(False, guard, materialize)][0] * _ROWS, "the first load before it"
+    _assert_the_counts(result, with_hwm=with_hwm)
 
 
 # `dqd_context.eager_materialize_source` (F201): the filtered, watermarked source is written once to
 # a scratch table and the aggregation and every later action read that, so the source is read once
-# whatever the pipeline after the DQD does.
+# whatever the pipeline after the DQD does, and the watermark and the counts are what the same load
+# gives without the flag (`_assert_the_counts`, as test_the_scans_of_a_dqd_source asserts them).
+# Two shapes bound the rest: without the flag, no guard and no watermark read the source least, and
+# both most. A later case's first load is its shape without a watermark, eager too.
 @pytest.mark.parametrize("later", [False, True], ids=["first-load", "later-load"])
-@pytest.mark.parametrize("guard", [False, True], ids=["no-guard", "guard"])
-@pytest.mark.parametrize("with_hwm", [False, True], ids=["no-hwm", "hwm"])
+@pytest.mark.parametrize("with_hwm, guard", [(False, False), (True, True)], ids=["no-hwm-no-guard", "hwm-guard"])
 def test_the_eager_flag_reads_the_source_once(spark, tmp_path, pinned_merge_source, with_hwm, guard, later):
-    result, reads = _source_reads(spark, tmp_path, with_hwm=with_hwm, guard=guard, later=later, eager=True)
+    result, reads, first_reads = _source_reads(spark, tmp_path, with_hwm=with_hwm, guard=guard, later=later,
+                                               eager=True)
     assert result.status == "success", result.error_details
     assert reads == _ROWS
-
-
-@pytest.mark.parametrize("later", [False, True], ids=["first-load", "later-load"])
-def test_the_eager_flag_changes_neither_the_watermark_nor_the_count(spark, tmp_path_factory, pinned_merge_source,
-                                                                     later):
-    plain, _ = _source_reads(spark, tmp_path_factory.mktemp("plain"), with_hwm=True, later=later)
-    eager, _ = _source_reads(spark, tmp_path_factory.mktemp("eager"), with_hwm=True, later=later, eager=True)
-    assert plain.status == eager.status == "success", (plain.error_details, eager.error_details)
-    assert eager.metrics["hwm_value_after"] == plain.metrics["hwm_value_after"] == str(_ROWS)
-    assert eager.metrics["source_count"] == plain.metrics["source_count"] == _ROWS
-    assert eager.metrics["inserted_count"] == plain.metrics["inserted_count"]
+    if later:
+        assert first_reads == _ROWS, "the first load before it, eager too"
+    _assert_the_counts(result, with_hwm=with_hwm)
 
 
 @pytest.fixture

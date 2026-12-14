@@ -1,7 +1,4 @@
-"""DatabricksPersistenceAdapter contract check (spark_logging), relocated
-from tests/test_spark_logging.py's TestAdapterContract during the
-platform-scoped test split.
-"""
+"""DatabricksPersistenceAdapter (spark_logging): how it resolves dbutils and goes through it."""
 from __future__ import annotations
 
 import sys
@@ -11,15 +8,6 @@ from unittest.mock import MagicMock
 import pytest
 
 from spark_quick_start.spark_logging import DatabricksPersistenceAdapter
-
-
-def test_databricks_has_required_methods():
-    a = DatabricksPersistenceAdapter()
-    assert callable(a.mkdir)
-    assert callable(a.write)
-    assert callable(a.copy)
-    assert callable(a.notebook_exit)
-
 
 # ---------------------------------------------------------------------------
 # F120 — dbutils is resolved the way DatabricksAdapter resolves it

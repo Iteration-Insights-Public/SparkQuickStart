@@ -330,6 +330,31 @@ def delta_then_plain():
     return _delta_then_plain
 
 
+@pytest.fixture(scope="session")
+def require_working_delta(spark: SparkSession, tmp_path_factory: pytest.TempPathFactory) -> None:
+    """Skip unless this worker's session can actually round-trip a Delta table.
+
+    Deliberately a capability probe rather than an import check. Two separate things can be
+    missing: the delta-spark Python package, and the Scala JARs it needs on the Spark classpath.
+    Only the pair together makes a Delta write work, and no import check sees either, which is
+    why this probe writes a table. Since F30 the `spark` fixture supplies the JAR coordinate and
+    falls back to a session without Delta when it cannot, so this probe is what decides whether
+    Delta works here.
+
+    Session scope, so one probe per xdist worker rather than one per test (Tier 0, #79): the
+    answer cannot change within a session. A skip raised here is cached by pytest and re-raised,
+    with its message, for every test that requests the fixture. Not autouse: each Delta-gated
+    module requests it through its own autouse `_require_working_delta`, so a test that does not
+    need Delta is not skipped when Delta is missing.
+    """
+    pytest.importorskip("delta", reason="delta-spark not installed")
+    probe = str(tmp_path_factory.mktemp("delta_probe") / "t")
+    try:
+        spark.range(1).write.format("delta").mode("overwrite").save(probe)
+    except Exception as exc:  # pragma: no cover — environment-dependent
+        pytest.skip(f"Delta not usable in this Spark session: {type(exc).__name__}")
+
+
 def pytest_collection_modifyitems(config: object, items: list) -> None:
     """Tag every test that takes the ``spark`` fixture with the ``spark`` marker.
 
@@ -348,9 +373,12 @@ def pytest_collection_modifyitems(config: object, items: list) -> None:
             # fine. Measured: 1959 unit + integration tests pass with -n 4 and with
             # -n 6 --dist loadfile, each worker one JVM of about 1.5 GB. Engine tests are
             # deliberately not pinned to one worker (an xdist_group did that, and left
-            # the whole engine suite serial). `--dist loadfile` keeps every test of a
-            # module on one worker, so module-scoped fixtures, such as F208's release of
-            # the Delta cache, run once per module as they do in a serial run.
+            # the whole engine suite serial). The gates run `--dist worksteal` (Tier 0,
+            # #79), so a module's tests can land on several workers, and a module-scoped
+            # fixture, such as F208's release of the Delta cache, runs once on each worker
+            # that ran part of the module rather than once per module. Measured
+            # 2026-12-06 in the CI image at 351d283, three runs each against
+            # `--dist loadfile`: unit 116 s to 98 s, integration 352 s to 334 s, all green.
         _mark_scope(item)
 
 

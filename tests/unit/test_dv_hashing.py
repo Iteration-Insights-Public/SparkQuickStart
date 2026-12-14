@@ -12,7 +12,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from spark_quick_start.adapters.platform_adapter import MockPlatformAdapter
+from spark_quick_start.adapters.platform_adapter import (
+    MockPlatformAdapter,
+    UnsupportedTableIdentifier,
+)
 from spark_quick_start.orchestration.transformers._hashing import (
     HashSettings,
     check_hash_seal,
@@ -65,6 +68,17 @@ def test_a_missing_table_needs_sealing_after_its_first_write():
     adapter = MockPlatformAdapter()
     assert check_hash_seal(adapter, MagicMock(), "/vault/s", _SHA) is True
     assert adapter.get_table_properties_calls == []
+
+
+@pytest.mark.parametrize("target", ["cat.sch-ema.t", "a.b.c.d", "/vault/a`b"])
+def test_a_target_no_seal_can_be_written_for_is_refused_before_anything_else(target):
+    """F272: a target missing today used to pass, be written, and fail only at the seal, leaving a
+    populated, unsealed table every later load refuses. The adapter is asked first now."""
+    adapter = MockPlatformAdapter()
+    with pytest.raises(UnsupportedTableIdentifier):
+        check_hash_seal(adapter, MagicMock(), target, _SHA)
+    assert adapter.check_table_reference_calls == [target]
+    assert adapter.delta_table_exists_calls == []
 
 
 def test_a_table_sealed_with_the_same_settings_needs_nothing():

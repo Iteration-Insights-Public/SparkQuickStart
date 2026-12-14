@@ -31,7 +31,10 @@ from spark_quick_start.orchestration.models import (
     TargetContext,
 )
 from spark_quick_start.orchestration.transformers.base import LoadContext, ProcessTransformer
-from spark_quick_start.orchestration.transformers.materialize import MaterializeTransformer
+from spark_quick_start.orchestration.transformers.materialize import (
+    MaterializeFrameTransformer,
+    MaterializeTransformer,
+)
 from spark_quick_start.orchestration.transformers.state import PipelineState
 
 
@@ -226,13 +229,25 @@ def _strategy_ctx(strategy: str, *, serverless: bool = False) -> LoadContext:
     )
 
 
-def test_cache_strategy_persists_and_writes_no_scratch_table(spark):
+# The cache strategy is materialize.py's shared `_use_cache` / `_cache_frame`; the two classes differ
+# only in the slot they materialize. slot -> (class, a state holding `df` there, the slot read back).
+_SLOTS = {
+    "state.df": (MaterializeTransformer, lambda df: PipelineState(df=df, frames={}), lambda result: result.df),
+    "frames.target": (MaterializeFrameTransformer, lambda df: PipelineState(df=MagicMock(), frames={"target": df}),
+                      lambda result: result.frames["target"]),
+}
+_EITHER_SLOT = pytest.mark.parametrize("slot", list(_SLOTS))
+
+
+@_EITHER_SLOT
+def test_cache_strategy_persists_and_writes_no_scratch_table(spark, slot):
+    cls, state_of, read = _SLOTS[slot]
     df = spark.createDataFrame([(1,), (2,)], "k int")
     adapter = MockPlatformAdapter()
-    t = MaterializeTransformer()
+    t = cls()
     t._spark, t._adapter = spark, adapter
-    result = t(PipelineState(df=df, frames={}), _strategy_ctx("cache"))
-    out = result.df
+    result = t(state_of(df), _strategy_ctx("cache"))
+    out = read(result)
     try:
         assert out.is_cached
         assert any(c is out for c in result.cached)
@@ -243,11 +258,13 @@ def test_cache_strategy_persists_and_writes_no_scratch_table(spark):
         out.unpersist()
 
 
-def test_cache_strategy_unpersists_and_reraises_when_the_fill_fails(spark, monkeypatch):
+@_EITHER_SLOT
+def test_cache_strategy_unpersists_and_reraises_when_the_fill_fails(spark, monkeypatch, slot):
     from pyspark.sql import DataFrame
 
+    cls, state_of, _ = _SLOTS[slot]
     df = spark.createDataFrame([(1,)], "k int")
-    t = MaterializeTransformer()
+    t = cls()
     t._spark, t._adapter = spark, MockPlatformAdapter()
 
     def _boom(self):
@@ -255,19 +272,21 @@ def test_cache_strategy_unpersists_and_reraises_when_the_fill_fails(spark, monke
 
     monkeypatch.setattr(DataFrame, "count", _boom)
     with pytest.raises(RuntimeError, match="fill failed"):
-        t(PipelineState(df=df, frames={}), _strategy_ctx("cache"))
+        t(state_of(df), _strategy_ctx("cache"))
     assert not df.is_cached
 
 
-def test_cache_strategy_on_serverless_falls_back_to_the_delta_round_trip():
+@_EITHER_SLOT
+def test_cache_strategy_on_serverless_falls_back_to_the_delta_round_trip(slot):
+    cls, state_of, read = _SLOTS[slot]
     materialized = MagicMock()
     adapter = MockPlatformAdapter(delta_read_result=materialized)
     logger = MagicMock()
     df = MagicMock()
-    t = MaterializeTransformer()
+    t = cls()
     t._spark, t._adapter, t._logger = MagicMock(), adapter, logger
-    result = t(PipelineState(df=df, frames={}), _strategy_ctx("cache", serverless=True))
-    assert result.df is materialized
+    result = t(state_of(df), _strategy_ctx("cache", serverless=True))
+    assert read(result) is materialized
     assert len(adapter.write_delta_overwrite_calls) == 1
     df.persist.assert_not_called()
     msgs = [c.args[0] for c in logger.info.call_args_list]

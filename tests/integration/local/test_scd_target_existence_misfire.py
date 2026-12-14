@@ -18,14 +18,8 @@ from spark_quick_start.orchestration.staging_pipeline import create_staging_main
 
 
 @pytest.fixture(autouse=True)
-def _require_working_delta(spark, tmp_path_factory):
-    """Skip unless this session can round-trip a Delta table; see test_materialize_scratch_integration."""
-    pytest.importorskip("delta", reason="delta-spark not installed")
-    probe = str(tmp_path_factory.mktemp("delta_probe") / "t")
-    try:
-        spark.range(1).write.format("delta").mode("overwrite").save(probe)
-    except Exception as exc:  # pragma: no cover — environment-dependent
-        pytest.skip(f"Delta not usable in this Spark session: {type(exc).__name__}")
+def _require_working_delta(require_working_delta):
+    """Skip unless Delta works here; probed once per worker by `require_working_delta` in tests/conftest.py."""
 
 
 class _BlindAdapter(LocalAdapter):
@@ -125,9 +119,10 @@ def test_a_false_absent_answer_to_the_target_step_alone_changes_nothing(spark, t
     assert _refused_as_existing(result), result.error_details
 
 
-@pytest.mark.parametrize("scd_type", ["scd1", "scd2"])
-def test_a_first_load_still_creates_the_target(spark, tmp_path, load, scd_type):
-    result = load([(1, "Ada"), (2, "Grace")], scd_type)
+def test_a_first_load_still_creates_the_target(spark, tmp_path, load):
+    """scd1 only: an scd2 first load into an absent target is pinned, row for row and with its
+    counts, by test_scd_output_characterization.py::test_an_absent_target_is_a_first_load."""
+    result = load([(1, "Ada"), (2, "Grace")], "scd1")
 
     assert result.status == "success", result.error_details
     assert _keys(spark, tmp_path) == [1, 2]
